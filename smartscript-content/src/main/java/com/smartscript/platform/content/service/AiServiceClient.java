@@ -67,6 +67,21 @@ public class AiServiceClient
     @Autowired(required = false)
     private AiGenLimitConfig genLimitConfig;
 
+    /** 提示词配置（管理端可编辑；缺失时回落内置默认，保证创作链路可用）。 */
+    @Autowired(required = false)
+    private AiPromptService promptService;
+
+    /**
+     * 取提示词：库内可编辑版本优先，缺失回落内置默认。
+     *
+     * 同一能力只保留这一处文案来源，无渠道/带渠道的重载共用，
+     * 避免「改了库覆盖不到另一份副本」。
+     */
+    private String promptOf(String key, Map<String, String> vars)
+    {
+        return promptService == null ? AiPrompts.renderDefault(key, vars) : promptService.render(key, vars);
+    }
+
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AiServiceClient.class);
 
     public AiServiceClient(
@@ -98,8 +113,7 @@ public class AiServiceClient
     public AiCallResult write(String prompt, String type, String skillContent)
     {
         String typeHint = (type == null || type.isBlank()) ? "" : "\n写作类型：" + type;
-        String system = "你是一名资深网络小说写手，擅长创作节奏紧凑、画面感强、对话自然的小说正文。"
-                + "请根据用户的要求直接创作小说正文，不要解释、不要标题、不要任何前后缀。";
+        String system = promptOf(AiPrompts.WRITE, null);
         return chat(appendSkill(system, skillContent), prompt + typeHint);
     }
 
@@ -112,9 +126,7 @@ public class AiServiceClient
     public AiCallResult polish(String content, String style, String skillContent)
     {
         String styleHint = (style == null || style.isBlank()) ? "自然流畅" : style;
-        String system = "你是一名资深文字编辑。请润色用户提供的文本，保持原意、人物关系与关键情节，"
-                + "提升表达、节奏与画面感，目标风格：" + styleHint + "。"
-                + "直接输出润色后的正文，不要解释、不要标注修改说明。";
+        String system = promptOf(AiPrompts.POLISH, java.util.Collections.singletonMap("style", styleHint));
         return chat(appendSkill(system, skillContent), content);
     }
 
@@ -133,14 +145,7 @@ public class AiServiceClient
         String genreHint = (genre == null || genre.isBlank()) ? "不限" : genre;
         String styleHint = (style == null || style.isBlank()) ? "不限" : style;
         String insp = (inspiration == null || inspiration.isBlank()) ? "" : inspiration;
-        String system = "你是一名资深网文策划编辑，擅长帮完全不懂创作的普通人快速产出专业级剧本大纲。"
-                + "请根据用户给出的灵感、题材与风格，生成一份结构完整、可直接展开成剧本的小说大纲；"
-                + "要求用通俗易懂的语言，每个分幕写清推进逻辑与关键冲突，让新手照着写也能写成不错的故事。"
-                + "必须只输出一个合法 JSON 对象，不要输出任何解释，也不要使用 Markdown 代码块。"
-                + "JSON 结构如下："
-                + "{\"title\":\"作品名\",\"logline\":\"一句话故事\","
-                + "\"characters\":[{\"name\":\"角色名\",\"role\":\"身份或定位\"}],"
-                + "\"acts\":[{\"name\":\"第一幕\",\"summary\":\"本幕概述\",\"beats\":[\"关键情节1\",\"关键情节2\"]}]}";
+        String system = promptOf(AiPrompts.OUTLINE, null);
         String user = "故事灵感：" + insp + "\n题材：" + genreHint + "\n风格：" + styleHint;
         return chat(appendSkill(system, skillContent), user);
     }
@@ -160,11 +165,7 @@ public class AiServiceClient
     public AiCallResult storyboard(String script, String style, String skillContent)
     {
         String styleHint = (style == null || style.isBlank()) ? "电影感" : style;
-        String system = "你是一名资深影视分镜师，擅长把剧本转化为可直接用于拍摄或出售的专业分镜脚本。"
-                + "请根据用户提供的剧本文本，按场景拆解为完整分镜；每场戏开头写清场次与场景地点，"
-                + "每个镜头依次给出：镜号、景别、运镜、时长、画面内容、台词、音效/配乐、转场。"
-                + "画面内容要具体到人物动作、表情与构图；台词直接引用或精简改写剧本对白；"
-                + "整体风格：" + styleHint + "。直接用中文输出分镜正文，不要解释、不要前后缀。";
+        String system = promptOf(AiPrompts.STORYBOARD, java.util.Collections.singletonMap("style", styleHint));
         String user = "剧本文本：\n" + script;
         return chat(appendSkill(system, skillContent), user, tokenLimit("storyboard", 0));
     }
@@ -183,12 +184,7 @@ public class AiServiceClient
     public AiCallResult writeStream(String prompt, String type, String skillContent, Consumer<String> onDelta)
     {
         String typeHint = (type == null || type.isBlank()) ? "" : "\n写作类型：" + type;
-        String system = "你是一名资深短剧编剧，擅长把分集事件写成一集可直接排演的剧本正文。"
-                + "写法要求：开头一句自然交代本集发生的地点和时间（如“顾家老宅的院子里，午后的日头正毒”），"
-                + "不要写“场景1”“内景/外景”这类场景头，也不要写镜号、景别、运镜、转场，这些交给分镜环节；"
-                + "正文以人物动作和对白推进，对白用“角色：台词”格式，句子短、有来有回；"
-                + "篇幅不超过 1500 字（不设下限，本集事重要可略超），只写这一集，本集要有完整结果，结尾留一个具体钩子（一个动作、一句关键台词或一个未解的画面）；"
-                + "不要解释、不要章节标题、不要任何前后缀。";
+        String system = promptOf(AiPrompts.WRITE_STREAM, null);
         return streamChat(appendSkill(system, skillContent), prompt + typeHint, onDelta);
     }
 
@@ -210,9 +206,7 @@ public class AiServiceClient
     public AiCallResult polishStream(String content, String style, String skillContent, Consumer<String> onDelta)
     {
         String styleHint = (style == null || style.isBlank()) ? "自然流畅" : style;
-        String system = "你是一名资深文字编辑。请润色用户提供的文本，保持原意、人物关系与关键情节，"
-                + "提升表达、节奏与画面感，目标风格：" + styleHint + "。"
-                + "直接输出润色后的正文，不要解释、不要标注修改说明。";
+        String system = promptOf(AiPrompts.POLISH_STREAM, java.util.Collections.singletonMap("style", styleHint));
         return streamChat(appendSkill(system, skillContent), content, onDelta);
     }
 
@@ -265,39 +259,8 @@ public class AiServiceClient
         String genreHint = (genre == null || genre.isBlank()) ? "不限" : genre;
         String styleHint = (style == null || style.isBlank()) ? "不限" : style;
         String insp = (inspiration == null || inspiration.isBlank()) ? "" : inspiration;
-        String base = "你是一名资深短剧编剧兼分集策划，擅长把灵感拆成一集一集、每集都能独立成片的完整小事件。"
-                + "输出格式严格如下："
-                + "第N集：事件名\n开场承接：……\n本集事件：……\n冲突与推进：……\n结果或反转：……\n结尾钩子：……\n本集出场：角色A、角色B"
-                + "事件名要短（4-8字）且点明本集核心事件；每项 30-60 字，写具体的人做什么、说什么，"
-                + "不要写场景头、镜号、景别、运镜（这些交给后续分镜环节）。"
-                + "事件卡一律写叙事摘要：禁止写成「角色名：台词」的剧本体对白稿，"
-                + "禁止连续多行以角色名加冒号开头；需要写对白时，只能作为叙述的一部分、用引号引述一句（例如：周长老说“这规矩还没改”），"
-                + "每集引述不超过三句。这份事件卡会被直接拿去写正文，写成剧本稿会让正文照抄出两套写法。"
-                + "「开场承接」必须写清三件事：上一集最后停在哪个动作或画面、本集从哪个动作接起、中间隔了多久；"
-                + "确实要换场时只能有三种理由——上一集事件已经收束、本集开启另一个过渡事件、本集切到另一视角继续同一件事，"
-                + "写下来是哪种；第1集的开场承接写「开篇，无前情」。"
-                + "同一人物不经任何交代就从上一集的场景跳到另一场景、另一件事，视为不合格。"
-                + "每集必须是一件完整的事：有开场、有交锋、有结果；结尾钩子要具体（一个动作、一句关键台词或一个未解的画面）；"
-                + "「本集出场」只写本集真正出镜的 2-4 个人物姓名（用设定里的原名），没有出场的人物不要写，"
-                + "写正文时只注入这几个人的设定，出场名单必须与实际剧情一致。"
-                + "集与集之间因果承接、冲突逐集升级。"
-                + "直接输出中文可读文本，不要解释，不要 JSON，不要 Markdown 代码块。";
-        String settingSystem = "你是一名资深短剧编剧兼分集策划。本次只输出五段设定，不要输出任何分集事件卡。"
-                + "五个段的标题各自单独占一行（带书名号），段与段之间空一行，顺序固定："
-                + "『故事简介』：120-200 字，写清主角是谁、核心冲突是什么、故事往哪走、结局是什么基调；不分集，不写事件卡。"
-                + "『主要人物』：主要人物 5-8 人，每人一块，格式为"
-                + "「姓名（年龄/性别）：身份与处境｜外貌与气质｜性格与说话方式｜核心动机与软肋｜成长线（从什么状态变成什么状态）」，"
-                + "每人不少于 80 字，写成能直接写戏的具体描述，不要只堆标签，也不要把人物写成一模一样的模板。"
-                + "『人物关系』：逐条写关键人物关系，每条格式为"
-                + "「A ↔ B：关系性质（血亲/仇敌/师徒/暗恋/利益同盟等）+ 情感张力 + 藏着的事或未了的债」，"
-                + "至少 6 条，覆盖主角与所有主要人物的关系，并交代关系链（谁欠谁、谁瞒谁、谁在等谁）。"
-                + "『重要道具档案』：只写推动剧情的关键道具，5-10 件；一行一件，格式为"
-                + "「名称｜件数｜持有人｜当前状态｜外观与辨识特征」，件数必须是全书唯一口径"
-                + "（大纲没写清就写「待定」，绝不自行编出第二套件数，例如不要同时出现十二面与十三面）；"
-                + "禁止在一行里用分号再列第二件。"
-                + "『写法基线』：写成可直接执行的写作规则——叙述人称、句子长短、对白与叙述比例、禁用写法"
-                + "（不写场景头、镜号、景别、运镜，不用全角括号补叙）；并写明每集正文不超过 1500 字（不设下限，事重要可略超）。"
-                + "直接输出中文可读文本，不要解释，不要 JSON，不要 Markdown 代码块。";
+        String base = promptOf(AiPrompts.OUTLINE_CARDS, null);
+        String settingSystem = promptOf(AiPrompts.OUTLINE_SETTING, null);
         String episodeSystem = base + "本次只输出分集事件卡，不要重复故事简介、主要人物、人物关系、道具档案与写法基线，直接从第1集开始编号。";
         String contSystem = base + "本次只输出指定集号区间的事件卡，不要重复故事简介、主要人物、人物关系、道具档案与写法基线，不要重写前情，"
                 + "直接从指定集号开始编号。";
@@ -310,11 +273,52 @@ public class AiServiceClient
                 baseUrl, apiKey, model, settingMaxTokens);
         String settingText = setting.getContent();
         onDelta.accept("\n\n");
-        StringBuilder all = new StringBuilder(settingText == null ? "" : settingText).append("\n\n");
-        int totalTokens = setting.getTotalTokens();
-        String modelName = setting.getModel();
 
         // ---------- 阶段2：分集事件卡，按批独立调用 ----------
+        AiCallResult cards = cardsFromSetting(insp, genreHint, styleHint, settingText, ledgerContext,
+                skillContent, onDelta, baseUrl, apiKey, model);
+        String all = (settingText == null ? "" : settingText) + "\n\n" + cards.getContent();
+        return new AiCallResult(normalizeEpisodeLines(all.trim()),
+                setting.getTotalTokens() + cards.getTotalTokens(),
+                cards.getModel() == null ? resolveModel(model) : cards.getModel());
+    }
+
+    /**
+     * 只生成分集事件卡（设定文本由调用方提供）。
+     *
+     * 用于「AI 起稿后一键生成整季」：设定已在起稿阶段确认，不能再让模型重写一遍设定，
+     * 否则人物名、关系与已确认资料会对不上。其余分批、续写、补集逻辑与大纲流式完全一致。
+     */
+    public AiCallResult episodeCardsFromSetting(String inspiration, String genre, String style,
+                                                String settingText, String ledgerContext, String skillContent,
+                                                Consumer<String> onDelta,
+                                                String baseUrl, String apiKey, String model)
+    {
+        String genreHint = (genre == null || genre.isBlank()) ? "不限" : genre;
+        String styleHint = (style == null || style.isBlank()) ? "不限" : style;
+        String insp = (inspiration == null || inspiration.isBlank()) ? "" : inspiration;
+        return cardsFromSetting(insp, genreHint, styleHint, settingText, ledgerContext, skillContent,
+                onDelta, baseUrl, apiKey, model);
+    }
+
+    /** 分集事件卡分批生成（不含设定阶段）。 */
+    private AiCallResult cardsFromSetting(String insp, String genreHint, String styleHint,
+                                          String settingText, String ledgerContext, String skillContent,
+                                          Consumer<String> onDelta,
+                                          String baseUrl, String apiKey, String model)
+    {
+        final int episodeMaxTokens = tokenLimit("episode", 8192);
+        final int settingClipFirst = 3000;
+        final int settingClipCont = 1200;
+        final int ledgerClip = 2000;
+
+        StringBuilder all = new StringBuilder();
+        String base = promptOf(AiPrompts.OUTLINE_CARDS, null);
+        String episodeSystem = base + "本次只输出分集事件卡，不要重复故事简介、主要人物、人物关系、道具档案与写法基线，直接从第1集开始编号。";
+        String contSystem = base + "本次只输出指定集号区间的事件卡，不要重复故事简介、主要人物、人物关系、道具档案与写法基线，不要重写前情，"
+                + "直接从指定集号开始编号。";
+        int totalTokens = 0;
+        String modelName = null;
         int total = parseTotalEpisodes(styleHint + "\n" + insp);
         int batchSize = 6;
         if (total <= 0)
@@ -523,11 +527,7 @@ public class AiServiceClient
     public AiCallResult storyboardStream(String script, String style, String skillContent, Consumer<String> onDelta)
     {
         String styleHint = (style == null || style.isBlank()) ? "电影感" : style;
-        String system = "你是一名资深影视分镜师，擅长把剧本转化为可直接用于拍摄或出售的专业分镜脚本。"
-                + "请根据用户提供的剧本文本，按场景拆解为完整分镜；每场戏开头写清场次与场景地点，"
-                + "每个镜头依次给出：镜号、景别、运镜、时长、画面内容、台词、音效/配乐、转场。"
-                + "画面内容要具体到人物动作、表情与构图；台词直接引用或精简改写剧本对白；"
-                + "整体风格：" + styleHint + "。直接用中文输出分镜正文，不要解释、不要前后缀。";
+        String system = promptOf(AiPrompts.STORYBOARD, java.util.Collections.singletonMap("style", styleHint));
         String user = "剧本文本：\n" + script;
         return streamChat(appendSkill(system, skillContent), user, onDelta, tokenLimit("storyboard", 0));
     }
@@ -1296,17 +1296,14 @@ public class AiServiceClient
     public AiCallResult write(String prompt, String type, String skillContent, String baseUrl, String apiKey, String model)
     {
         String typeHint = (type == null || type.isBlank()) ? "" : "\n写作类型：" + type;
-        String system = "你是一名资深网络小说写手，擅长创作节奏紧凑、画面感强、对话自然的小说正文。"
-                + "请根据用户的要求直接创作小说正文，不要解释、不要标题、不要任何前后缀。";
+        String system = promptOf(AiPrompts.WRITE, null);
         return chat(appendSkill(system, skillContent), prompt + typeHint, baseUrl, apiKey, model);
     }
 
     public AiCallResult polish(String content, String style, String skillContent, String baseUrl, String apiKey, String model)
     {
         String styleHint = (style == null || style.isBlank()) ? "自然流畅" : style;
-        String system = "你是一名资深文字编辑。请润色用户提供的文本，保持原意、人物关系与关键情节，"
-                + "提升表达、节奏与画面感，目标风格：" + styleHint + "。"
-                + "直接输出润色后的正文，不要解释、不要标注修改说明。";
+        String system = promptOf(AiPrompts.POLISH, java.util.Collections.singletonMap("style", styleHint));
         return chat(appendSkill(system, skillContent), content, baseUrl, apiKey, model);
     }
 
@@ -1320,26 +1317,13 @@ public class AiServiceClient
         if (episodeMatcher.find())
         {
             int count = Math.max(1, Math.min(80, Integer.parseInt(episodeMatcher.group(1))));
-            String system = "你是一名资深编剧，擅长帮完全不懂创作的普通人把题材直接拆成可拍的分集大纲。"
-                    + "请根据用户给的灵感、题材与集数，输出严格 " + count + " 集，集号从 1 到 " + count + " 连续不间断，不要合并或跳号。"
-                    + "必须只输出一个合法 JSON 对象，不要解释，不要使用 Markdown 代码块。JSON 结构如下："
-                    + "{\"title\":\"作品名\",\"logline\":\"一句话故事\","
-                    + "\"characters\":[{\"name\":\"角色名\",\"role\":\"身份或定位\"}],"
-                    + "\"episodes\":[{\"no\":1,\"title\":\"本集事件名（不超过12字）\","
-                    + "\"card\":\"开场承接 / 本集事件 / 冲突与推进 / 结果或反转 / 结尾钩子，100-180字；开场承接须写清上集停在哪、本集从哪接、隔了多久，第1集写开篇无前情\"}]}";
+            String system = promptOf(AiPrompts.OUTLINE_EPISODES, java.util.Collections.singletonMap("count", String.valueOf(count)));
             String user = "故事灵感：" + insp + "\n题材：" + genreHint + "\n集数：" + count + " 集";
             // 大纲一次性输出整部分集 JSON，单独用 ai.gen.max_tokens.outline，不占用正文额度
             return chat(appendSkill(system, skillContent), user, baseUrl, apiKey, model,
                     tokenLimit("outline", 8192));
         }
-        String system = "你是一名资深网文策划编辑，擅长帮完全不懂创作的普通人快速产出专业级剧本大纲。"
-                + "请根据用户给出的灵感、题材与风格，生成一份结构完整、可直接展开成剧本的小说大纲；"
-                + "要求用通俗易懂的语言，每个分幕写清推进逻辑与关键冲突，让新手照着写也能写成不错的故事。"
-                + "必须只输出一个合法 JSON 对象，不要输出任何解释，也不要使用 Markdown 代码块。"
-                + "JSON 结构如下："
-                + "{\"title\":\"作品名\",\"logline\":\"一句话故事\","
-                + "\"characters\":[{\"name\":\"角色名\",\"role\":\"身份或定位\"}],"
-                + "\"acts\":[{\"name\":\"第一幕\",\"summary\":\"本幕概述\",\"beats\":[\"关键情节1\",\"关键情节2\"]}]}";
+        String system = promptOf(AiPrompts.OUTLINE, null);
         String user = "故事灵感：" + insp + "\n题材：" + genreHint + "\n风格：" + styleHint;
         return chat(appendSkill(system, skillContent), user, baseUrl, apiKey, model);
     }
@@ -1367,34 +1351,22 @@ public class AiServiceClient
      * 分镜 system 提示词：风格 + 本集身份锁定。
      * 模型没有集号上下文时会自拟「第一集」并改写集名，这里把集号与集名写死，要求首行原样输出。
      */
-    private static String storyboardSystem(String styleHint, String episodeTitle)
+    private String storyboardSystem(String styleHint, String episodeTitle)
     {
-        String base = "你是一名资深影视分镜师，擅长把剧本转化为可直接用于拍摄或出售的专业分镜脚本。"
-                + "请根据用户提供的剧本文本，按场景拆解为完整分镜；每场戏开头写清场次与场景地点，"
-                + "每个镜头依次给出：镜号、景别、运镜、时长、画面内容、台词、音效/配乐、转场。"
-                + "画面内容要具体到人物动作、表情与构图；台词直接引用或精简改写剧本对白；"
-                + "整体风格：" + styleHint + "。直接用中文输出分镜正文，不要解释、不要前后缀。";
+        String base = promptOf(AiPrompts.STORYBOARD, java.util.Collections.singletonMap("style", styleHint));
         if (episodeTitle == null || episodeTitle.isBlank())
         {
             return base;
         }
         String title = episodeTitle.trim();
-        return base + "\n本集身份锁定：本次分镜对应「" + title + "」。"
-                + "输出第一行标题必须原样使用该集号与该集名（用「" + title + "」这个字符串，可加“分镜脚本”前缀），"
-                + "不得自行编号，不得写成第一集或其它集号，不得自拟集名、片名；"
-                + "正文里提到集数时，也必须与该集号一致。";
+        return base + promptOf(AiPrompts.STORYBOARD_LOCK, java.util.Collections.singletonMap("episodeTitle", title));
     }
 
     public AiCallResult writeStream(String prompt, String type, String skillContent, Consumer<String> onDelta,
                                     String baseUrl, String apiKey, String model)
     {
         String typeHint = (type == null || type.isBlank()) ? "" : "\n写作类型：" + type;
-        String system = "你是一名资深短剧编剧，擅长把分集事件写成一集可直接排演的剧本正文。"
-                + "写法要求：开头一句自然交代本集发生的地点和时间（如“顾家老宅的院子里，午后的日头正毒”），"
-                + "不要写“场景1”“内景/外景”这类场景头，也不要写镜号、景别、运镜、转场，这些交给分镜环节；"
-                + "正文以人物动作和对白推进，对白用“角色：台词”格式，句子短、有来有回；"
-                + "篇幅不超过 1500 字（不设下限，本集事重要可略超），只写这一集，本集要有完整结果，结尾留一个具体钩子（一个动作、一句关键台词或一个未解的画面）；"
-                + "不要解释、不要章节标题、不要任何前后缀。";
+        String system = promptOf(AiPrompts.WRITE_STREAM, null);
         return streamChat(appendSkill(system, skillContent), prompt + typeHint, onDelta, baseUrl, apiKey, model);
     }
 
@@ -1402,9 +1374,7 @@ public class AiServiceClient
                                      String baseUrl, String apiKey, String model)
     {
         String styleHint = (style == null || style.isBlank()) ? "自然流畅" : style;
-        String system = "你是一名资深文字编辑。请润色用户提供的文本，保持原意、人物关系与关键情节，"
-                + "提升表达、节奏与画面感，目标风格：" + styleHint + "。"
-                + "直接输出润色后的正文，不要解释、不要标注修改说明。";
+        String system = promptOf(AiPrompts.POLISH_STREAM, java.util.Collections.singletonMap("style", styleHint));
         return streamChat(appendSkill(system, skillContent), content, onDelta, baseUrl, apiKey, model);
     }
 

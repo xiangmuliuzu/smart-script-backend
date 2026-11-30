@@ -48,6 +48,26 @@ public class AiReviewService {
     @Autowired(required = false)
     private ApplicationEventPublisher eventPublisher;
 
+    /** 库内可编辑的审核提示词（缺配置时回落本类常量） */
+    @Autowired(required = false)
+    private ReviewPromptText reviewPromptText;
+
+    /** 审核规则提示的内置默认：{{rules}} 由启用规则拼出 */
+    private static final String DEFAULT_RULES_HEADER =
+            "你是内容安全审核员。请根据以下审核标准对作品内容逐项判定并打分（0-100分，分数越高越安全合规）：\n"
+                    + "{{rules}}";
+
+    /** 审核 JSON 输出约束的内置默认（与后端解析强绑定） */
+    private static final String DEFAULT_JSON_SYSTEM =
+            "你是一名严格的内容安全审核员。请根据用户给出的审核规则，对待审核作品内容逐项判定。"
+                    + "只输出一个JSON对象，不要任何解释、不要markdown代码块包裹，格式严格为："
+                    + "{\"score\":0到100的整数,\"level\":\"low或medium或high\",\"keywords\":[\"命中的违规词或问题点\"],"
+                    + "\"issues\":[{\"reason\":\"问题描述\",\"quote\":\"正文中的原文片段，必须逐字引用待审核内容里的原句\"}]}。"
+                    + "score越高越安全合规：>=85为low（低风险），60-84为medium（中风险），<60为high（高风险）。"
+                    + "每条问题都必须在issues中给出reason（问题点）与quote（正文原文片段，用于给审核员/用户定位具体位置，"
+                    + "若正文确实没有明显字面违规内容则issues为空数组）。"
+                    + "若内容没有问题，keywords为空数组[]、issues为空数组[]、score=100、level=low。";
+
     /** 复用内容创作同一套 DeepSeek 配置；未配置 api-key 时走 Mock 兜底 */
     @Value("${AI_BASE_URL:https://api.deepseek.com}")
     private String aiBaseUrl;
@@ -343,23 +363,29 @@ public class AiReviewService {
      * 根据启用规则生成审核提示词（词库随规则下发，供AI参考；版权查重等无词库规则依赖AI语义判断）
      */
     public String buildPrompt(List<AiReviewRule> rules) {
-        StringBuilder sb = new StringBuilder("你是内容安全审核员。请根据以下审核标准对作品内容逐项判定并打分（0-100分，分数越高越安全合规）：\n");
+        StringBuilder sb = new StringBuilder();
         if (rules == null || rules.isEmpty()) {
             sb.append("暂无审核规则，请按通用内容安全标准审核。\n");
-            return sb.toString();
-        }
-        for (AiReviewRule rule : rules) {
-            sb.append("- 规则「").append(rule.getRuleName() == null ? "" : rule.getRuleName())
-                    .append("」类型:").append(rule.getRuleType() == null ? "" : rule.getRuleType())
-                    .append(" 阈值:").append(rule.getThreshold() == null ? "" : rule.getThreshold())
-                    .append(" 违规处置:").append(rule.getAction() == null ? "" : rule.getAction());
-            List<String> words = parseRuleWords(rule);
-            if (!words.isEmpty()) {
-                sb.append(" 违禁词词库:").append(String.join("、", words));
+        } else {
+            for (AiReviewRule rule : rules) {
+                sb.append("- 规则「").append(rule.getRuleName() == null ? "" : rule.getRuleName())
+                        .append("」类型:").append(rule.getRuleType() == null ? "" : rule.getRuleType())
+                        .append(" 阈值:").append(rule.getThreshold() == null ? "" : rule.getThreshold())
+                        .append(" 违规处置:").append(rule.getAction() == null ? "" : rule.getAction());
+                List<String> words = parseRuleWords(rule);
+                if (!words.isEmpty()) {
+                    sb.append(" 违禁词词库:").append(String.join("、", words));
+                }
+                sb.append("\n");
             }
-            sb.append("\n");
         }
-        return sb.toString();
+        // 规则内容随本次启用的规则动态拼装，只有提示头允许管理端改写
+        String rulesBlock = sb.toString();
+        Map<String, String> vars = new LinkedHashMap<>();
+        vars.put("rules", rulesBlock);
+        return reviewPromptText == null
+                ? DEFAULT_RULES_HEADER.replace("{{rules}}", rulesBlock)
+                : reviewPromptText.text("ai.review.content", DEFAULT_RULES_HEADER, vars);
     }
 
     /**
@@ -476,14 +502,9 @@ public class AiReviewService {
      */
     @SuppressWarnings("unchecked")
     private Map<String, Object> callExternalAi(String prompt, String content) {
-        String system = "你是一名严格的内容安全审核员。请根据用户给出的审核规则，对待审核作品内容逐项判定。"
-                + "只输出一个JSON对象，不要任何解释、不要markdown代码块包裹，格式严格为："
-                + "{\"score\":0到100的整数,\"level\":\"low或medium或high\",\"keywords\":[\"命中的违规词或问题点\"],"
-                + "\"issues\":[{\"reason\":\"问题描述\",\"quote\":\"正文中的原文片段，必须逐字引用待审核内容里的原句\"}]}。"
-                + "score越高越安全合规：>=85为low（低风险），60-84为medium（中风险），<60为high（高风险）。"
-                + "每条问题都必须在issues中给出reason（问题点）与quote（正文原文片段，用于给审核员/用户定位具体位置，"
-                + "若正文确实没有明显字面违规内容则issues为空数组）。"
-                + "若内容没有问题，keywords为空数组[]、issues为空数组[]、score=100、level=low。";
+        String system = reviewPromptText == null
+                ? DEFAULT_JSON_SYSTEM
+                : reviewPromptText.text("ai.review.content.json", DEFAULT_JSON_SYSTEM, Map.of());
         String user = prompt + "\n\n【待审核内容】\n" + (content == null ? "" : content);
 
         List<Map<String, String>> messages = new ArrayList<>();

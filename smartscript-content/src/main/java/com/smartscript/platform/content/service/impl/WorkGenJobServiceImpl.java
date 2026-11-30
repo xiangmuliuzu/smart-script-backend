@@ -21,6 +21,7 @@ import com.smartscript.platform.content.mapper.WorkGenJobMapper;
 import com.smartscript.platform.content.service.IAppUserWorkService;
 import com.smartscript.platform.content.service.IAppWorkLedgerService;
 import com.smartscript.platform.content.service.IAiWriteService;
+import com.smartscript.platform.content.service.AiPromptService;
 import com.smartscript.platform.content.service.IWorkGenJobService;
 import com.smartscript.platform.content.service.IWorkTimelineService;
 import com.smartscript.platform.content.service.WorkGenPromptSupport;
@@ -49,6 +50,9 @@ public class WorkGenJobServiceImpl implements IWorkGenJobService
     /** 单集最多尝试次数（首次 + 重试 1 次） */
     private static final int MAX_ATTEMPTS = 2;
 
+    /** 单次队列最多集数：50 集（与起稿一键生成、大纲集数上限同口径） */
+    private static final int MAX_EPISODES = 50;
+
     /** 生成正文的最短可接受长度 */
     private static final int MIN_BODY = 50;
 
@@ -73,6 +77,10 @@ public class WorkGenJobServiceImpl implements IWorkGenJobService
     @Autowired
     private IWorkTimelineService timelineService;
 
+    /** 提示词配置（管理端可编辑；null 时回落内置默认）。 */
+    @Autowired(required = false)
+    private AiPromptService promptService;
+
     @Autowired
     @Qualifier("threadPoolTaskExecutor")
     private ThreadPoolTaskExecutor executor;
@@ -93,6 +101,10 @@ public class WorkGenJobServiceImpl implements IWorkGenJobService
         if (episodes.isEmpty())
         {
             throw new IllegalArgumentException("待生成集列表不能为空");
+        }
+        if (episodes.size() > MAX_EPISODES)
+        {
+            throw new IllegalArgumentException("一次最多生成 " + MAX_EPISODES + " 集，请分批提交");
         }
         recordStyleLock(userId, workId, episodes);
         WorkGenJob job = new WorkGenJob();
@@ -387,14 +399,14 @@ public class WorkGenJobServiceImpl implements IWorkGenJobService
         String prevTail = prevChapter == null ? "" : WorkGenPromptSupport.chapterTail(prevChapter.getContent(), 500);
 
         String prompt = WorkGenPromptSupport.buildEpisodePrompt(job, episode, ledger, chapters, volumes,
-                timelineService.promptBlock(workId, episode.getNo()));
+                timelineService.promptBlock(workId, episode.getNo()), promptService);
         AppAiWriteResult result = callWrite(job, prompt);
         String text = result == null ? "" : result.getContent();
 
         // 触达单次输出上限时自动续写一次（队列无人值守，不弹确认框）。
         if (result != null && result.isTruncated() && text != null && !text.isBlank())
         {
-            String continuation = WorkGenPromptSupport.buildContinuation(text, job, episode, ledger);
+            String continuation = WorkGenPromptSupport.buildContinuation(text, job, episode, ledger, promptService);
             AppAiWriteResult more = callWrite(job, continuation);
             if (more != null && more.getContent() != null)
             {
@@ -435,8 +447,8 @@ public class WorkGenJobServiceImpl implements IWorkGenJobService
             log.warn("第{}集重写后仍有硬事实冲突，已落库待人工复核：{}", episode.getNo(), conflicts);
         }
 
-        // 标题带上集号：addChapter 靠「第N集」找到页面已保存的同序号空章并复用，否则每集会多建一章
-        SysWorkChapter chapter = workService.addChapter(userId, workId,
+        // 按显式集号复用页面已保存的同序号空章（或重跑时覆盖原章），否则会多建一章
+        SysWorkChapter chapter = workService.upsertGeneratedChapter(userId, workId, episode.getNo(),
                 "第" + episode.getNo() + "集：" + episode.getTitle(), text, "", "0");
         episode.setChapterId(chapter.getChapterId());
 
@@ -468,7 +480,7 @@ public class WorkGenJobServiceImpl implements IWorkGenJobService
         String body = text;
         for (int round = 0; round < 2 && WorkGenPromptSupport.endsMidway(body); round++)
         {
-            String fixTail = WorkGenPromptSupport.buildContinuation(body, job, episode, ledger)
+            String fixTail = WorkGenPromptSupport.buildContinuation(body, job, episode, ledger, promptService)
                     + "\n上一段停在半句，先从断处把这句台词或这个动作写完，再继续本集余下内容。";
             AppAiWriteResult more = callWrite(job, fixTail);
             String add = more == null || more.getContent() == null
@@ -680,7 +692,7 @@ public class WorkGenJobServiceImpl implements IWorkGenJobService
         {
             return;
         }
-        String prompt = WorkGenPromptSupport.buildBootstrapPrompt(job);
+        String prompt = WorkGenPromptSupport.buildBootstrapPrompt(job, promptService);
         Exception last = null;
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++)
         {
