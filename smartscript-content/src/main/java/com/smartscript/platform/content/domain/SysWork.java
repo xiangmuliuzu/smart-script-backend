@@ -42,6 +42,19 @@ public class SysWork extends BaseEntity
     /** 作品ID */
     private Long workId;
 
+    /** 工作台查询返回的最近作品编辑时间。 */
+    private Date lastEditedAt;
+
+    public Date getLastEditedAt()
+    {
+        return lastEditedAt;
+    }
+
+    public void setLastEditedAt(Date lastEditedAt)
+    {
+        this.lastEditedAt = lastEditedAt;
+    }
+
     /** 作品标题 */
     private String title;
 

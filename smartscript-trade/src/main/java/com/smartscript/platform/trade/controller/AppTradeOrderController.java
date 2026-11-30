@@ -272,6 +272,7 @@ public class AppTradeOrderController
         m.put("updatedAt", o.getUpdatedAt());
         m.put("workTitle", o.getWorkTitle());
         m.put("workCover", o.getWorkCover());
+        m.put("workLastEditedAt", o.getWorkLastEditedAt());
         m.put("buyerName", o.getBuyerName());
         m.put("sellerName", o.getSellerName());
         return m;

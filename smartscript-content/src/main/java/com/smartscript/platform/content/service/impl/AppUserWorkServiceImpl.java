@@ -641,6 +641,7 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
         item.put("reviewSummary", reviewSummary(latest));
         item.put("createTime", work.getCreateTime());
         item.put("updateTime", work.getUpdateTime());
+        item.put("lastEditedAt", work.getLastEditedAt());
         return item;
     }
 

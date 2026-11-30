@@ -53,6 +53,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		<result property="createTime"       column="create_time"       />
 		<result property="updateBy"         column="update_by"         />
 		<result property="updateTime"       column="update_time"       />
+		<result property="lastEditedAt"     column="last_edited_at"    />
 		<result property="remark"           column="remark"            />
 		<result property="authorName"       column="author_name"       />
 		<result property="recommendStatus"     column="recommend_status"   />
@@ -138,10 +139,23 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 	     update_time 可能为 NULL（历史数据/未写初始值）：coalesce 回退 create_time，
 	     再用 work_id 倒序做稳定次级排序，保证新建作品排在最前。 -->
 	<select id="selectWorkListByAuthor" parameterType="Long" resultMap="SysWorkResult">
-		<include refid="selectWorkVo"/>
-		and w.author_id = #{authorId}
+		select w.*, <include refid="workLastEditedAt"/> as last_edited_at
+		from (
+			<include refid="selectWorkVo"/>
+			and w.author_id = #{authorId}
+		) w
 		order by coalesce(w.update_time, w.create_time) desc, w.work_id desc
 	</select>
+
+	<!-- 创作者与采购工作台共用最近编辑口径，避免使用浏览量等操作也会触发的 updated_at。 -->
+	<sql id="workLastEditedAt">
+		nullif(greatest(
+			coalesce(w.update_time, w.create_time, '1000-01-01 00:00:00'),
+			coalesce((select max(coalesce(c.update_time, c.create_time)) from sys_work_chapter c where c.work_id = w.work_id), '1000-01-01 00:00:00'),
+			coalesce((select max(coalesce(s.update_time, s.create_time)) from sys_work_storyboard s where s.work_id = w.work_id), '1000-01-01 00:00:00'),
+			coalesce((select l.update_time from sys_work_ledger l where l.work_id = w.work_id), '1000-01-01 00:00:00')
+		), '1000-01-01 00:00:00')
+	</sql>
 
 	<!-- 书城列表：含从 ext_json 解析的 recommendStatus/showScope -->
 	<sql id="selectBookstoreVo">
