@@ -116,6 +116,14 @@ public class AppWorkDto
      */
     private String copyrightCertNo;
 
+    /**
+     * 作品角色（人物介绍）。
+     *
+     * 仅作品详情下发，列表为空；只包含已设置头像的启用角色，
+     * 数据来自 sys_work_character，由 AppBookstoreServiceImpl 在详情路径填充。
+     */
+    private List<AppWorkCharacterDto> characters;
+
     /** 质量等级 */
     private String qualityLevel;
 
@@ -377,6 +385,16 @@ public class AppWorkDto
     public void setCopyrightCertNo(String copyrightCertNo)
     {
         this.copyrightCertNo = copyrightCertNo;
+    }
+
+    public List<AppWorkCharacterDto> getCharacters()
+    {
+        return characters;
+    }
+
+    public void setCharacters(List<AppWorkCharacterDto> characters)
+    {
+        this.characters = characters;
     }
 
     public String getQualityLevel()

@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smartscript.platform.content.mapper.SysWorkCharacterMapper">
+
+	<!--
+	  依据：sql/smartscript_full_init.sql 第 19 部分新建的 sys_work_character。
+	  一作品多角色，唯一键 (work_id, name)；头像只存 URL，不存图片本体。
+	  status='1' 为改名/删除留痕，不参与展示。
+	-->
+	<resultMap type="SysWorkCharacter" id="SysWorkCharacterResult">
+		<id     property="characterId" column="character_id" />
+		<result property="workId"      column="work_id"      />
+		<result property="name"        column="name"         />
+		<result property="alias"       column="alias"        />
+		<result property="roleType"    column="role_type"    />
+		<result property="intro"       column="intro"        />
+		<result property="avatarUrl"   column="avatar_url"   />
+		<result property="avatarSource" column="avatar_source" />
+		<result property="sortNo"      column="sort_no"      />
+		<result property="status"      column="status"       />
+		<result property="createTime"  column="create_time"  />
+		<result property="updateTime"  column="update_time"  />
+	</resultMap>
+
+	<sql id="selectCharacterColumns">
+		character_id, work_id, name, alias, role_type, intro, avatar_url, avatar_source, sort_no, status, create_time, update_time
+	</sql>
+
+	<select id="selectActiveByWorkId" parameterType="Long" resultMap="SysWorkCharacterResult">
+		select <include refid="selectCharacterColumns" />
+		from sys_work_character
+		where work_id = #{workId} and status = '0'
+		order by sort_no asc, character_id asc
+	</select>
+
+	<select id="selectReaderByWorkId" parameterType="Long" resultMap="SysWorkCharacterResult">
+		select <include refid="selectCharacterColumns" />
+		from sys_work_character
+		where work_id = #{workId} and status = '0'
+		  and avatar_url is not null and avatar_url &lt;&gt; ''
+		order by sort_no asc, character_id asc
+	</select>
+
+	<select id="selectActiveById" resultMap="SysWorkCharacterResult">
+		select <include refid="selectCharacterColumns" />
+		from sys_work_character
+		where work_id = #{workId} and character_id = #{characterId} and status = '0'
+	</select>
+
+	<insert id="insertCharacter" parameterType="SysWorkCharacter" useGeneratedKeys="true" keyProperty="characterId">
+		insert into sys_work_character
+			(work_id, name, alias, role_type, intro, sort_no, status, create_time, update_time)
+		values
+			(#{workId}, #{name}, #{alias}, #{roleType}, #{intro}, #{sortNo}, '0', now(), now())
+	</insert>
+
+	<!-- 台账同步：同名已存在时忽略，绝不覆盖已绑定的头像 -->
+	<insert id="insertIgnore" parameterType="SysWorkCharacter" useGeneratedKeys="true" keyProperty="characterId">
+		insert ignore into sys_work_character
+			(work_id, name, intro, sort_no, status, create_time, update_time)
+		values
+			(#{workId}, #{name}, #{intro}, #{sortNo}, '0', now(), now())
+	</insert>
+
+	<update id="updateBase" parameterType="SysWorkCharacter">
+		update sys_work_character
+		set name = #{name},
+		    alias = #{alias},
+		    role_type = #{roleType},
+		    intro = #{intro},
+		    update_time = now()
+		where character_id = #{characterId} and work_id = #{workId} and status = '0'
+	</update>
+
+	<update id="updateAvatar">
+		update sys_work_character
+		set avatar_url = #{avatarUrl}, avatar_source = #{avatarSource}, update_time = now()
+		where character_id = #{characterId} and work_id = #{workId} and status = '0'
+	</update>
+
+	<update id="clearAvatar">
+		update sys_work_character
+		set avatar_url = null, avatar_source = null, update_time = now()
+		where character_id = #{characterId} and work_id = #{workId} and status = '0'
+	</update>
+
+	<select id="countActiveName" resultType="int">
+		select count(1) from sys_work_character
+		where work_id = #{workId} and name = #{name} and status = '0'
+		<if test="excludeId != null">
+			and character_id &lt;&gt; #{excludeId}
+		</if>
+	</select>
+
+	<select id="selectMaxSortNo" parameterType="Long" resultType="int">
+		select coalesce(max(sort_no), 0) from sys_work_character where work_id = #{workId}
+	</select>
+
+</mapper>

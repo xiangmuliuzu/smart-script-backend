@@ -5329,6 +5329,66 @@ DELETE FROM sys_role_menu WHERE role_id = 2 AND menu_id IN (109,110,111,112,113,
 COMMIT;
 
 -- =====================================================================
+-- 19. 作品角色与预置动漫头像
+--   19.1 sys_work_character：作品人物 + 头像绑定的权威载体；
+--        AI 台账 sys_work_ledger.characters 仍是创作上下文，首次进入按姓名惰性导入。
+--   19.2 sys_avatar_preset：平台预置动漫头像库；url 指向只读图片接口，
+--        图片本体随代码打包在 classpath:avatar-preset/{code}.png。
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS `sys_work_character` (
+  `character_id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '角色ID',
+  `work_id` BIGINT NOT NULL COMMENT '作品ID',
+  `name` VARCHAR(50) NOT NULL COMMENT '姓名（与台账「姓名：」一致）',
+  `alias` VARCHAR(100) DEFAULT NULL COMMENT '别名/称号',
+  `role_type` VARCHAR(20) DEFAULT NULL COMMENT '角色类型：主角/配角/反派',
+  `intro` VARCHAR(500) DEFAULT NULL COMMENT '人物简介：台账姓名后的描述，作者可编辑',
+  `avatar_url` VARCHAR(500) DEFAULT NULL COMMENT '头像地址；空表示未设置',
+  `avatar_source` VARCHAR(20) DEFAULT NULL COMMENT '头像来源：preset/upload',
+  `sort_no` INT NOT NULL DEFAULT 0 COMMENT '排序（主角优先，其次台账出现顺序）',
+  `status` CHAR(1) NOT NULL DEFAULT '0' COMMENT '状态：0启用 1停用（改名/删除留痕）',
+  `create_time` DATETIME DEFAULT NULL COMMENT '创建时间',
+  `update_time` DATETIME DEFAULT NULL COMMENT '更新时间',
+  PRIMARY KEY (`character_id`),
+  UNIQUE KEY `uk_work_name` (`work_id`, `name`),
+  KEY `idx_work_status` (`work_id`, `status`, `sort_no`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='作品角色与头像绑定';
+
+CREATE TABLE IF NOT EXISTS `sys_avatar_preset` (
+  `preset_id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '预置头像ID',
+  `code` VARCHAR(40) NOT NULL COMMENT '素材编码（唯一，对应 classpath 图片文件名）',
+  `name` VARCHAR(50) NOT NULL COMMENT '展示名',
+  `category` VARCHAR(20) NOT NULL COMMENT '分类：gufeng/xiaoyuan/xuanhuan',
+  `url` VARCHAR(500) NOT NULL COMMENT '头像地址',
+  `sort_no` INT NOT NULL DEFAULT 0 COMMENT '排序',
+  `status` CHAR(1) NOT NULL DEFAULT '0' COMMENT '状态：0启用 1停用',
+  PRIMARY KEY (`preset_id`),
+  UNIQUE KEY `uk_preset_code` (`code`),
+  KEY `idx_preset_status` (`status`, `sort_no`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='预置动漫头像库';
+
+INSERT INTO `sys_avatar_preset` (`code`, `name`, `category`, `url`, `sort_no`, `status`) VALUES
+('gufeng_01',   '青衫少年', 'gufeng',   '/api/v1/content/avatar-presets/gufeng_01/image',   1,  '0'),
+('gufeng_02',   '月白剑客', 'gufeng',   '/api/v1/content/avatar-presets/gufeng_02/image',   2,  '0'),
+('gufeng_03',   '簪花少女', 'gufeng',   '/api/v1/content/avatar-presets/gufeng_03/image',   3,  '0'),
+('gufeng_04',   '素衣医女', 'gufeng',   '/api/v1/content/avatar-presets/gufeng_04/image',   4,  '0'),
+('xiaoyuan_01', '白衫少年', 'xiaoyuan', '/api/v1/content/avatar-presets/xiaoyuan_01/image', 5,  '0'),
+('xiaoyuan_02', '马尾学妹', 'xiaoyuan', '/api/v1/content/avatar-presets/xiaoyuan_02/image', 6,  '0'),
+('xiaoyuan_03', '球场少年', 'xiaoyuan', '/api/v1/content/avatar-presets/xiaoyuan_03/image', 7,  '0'),
+('xiaoyuan_04', '短发学姐', 'xiaoyuan', '/api/v1/content/avatar-presets/xiaoyuan_04/image', 8,  '0'),
+('xuanhuan_01', '银发术士', 'xuanhuan', '/api/v1/content/avatar-presets/xuanhuan_01/image', 9,  '0'),
+('xuanhuan_02', '赤瞳魔女', 'xuanhuan', '/api/v1/content/avatar-presets/xuanhuan_02/image', 10, '0'),
+('xuanhuan_03', '玄甲战将', 'xuanhuan', '/api/v1/content/avatar-presets/xuanhuan_03/image', 11, '0'),
+('xuanhuan_04', '灵狐少女', 'xuanhuan', '/api/v1/content/avatar-presets/xuanhuan_04/image', 12, '0')
+ON DUPLICATE KEY UPDATE
+  `name` = VALUES(`name`),
+  `category` = VALUES(`category`),
+  `url` = VALUES(`url`),
+  `sort_no` = VALUES(`sort_no`),
+  `status` = '0';
+
+COMMIT;
+
+-- =====================================================================
 -- 收口自检（SUMMARY）：结构、触发器、菜单、授权、配置、字典齐备且无悬空
 -- 末行必须是 PASS<TAB>fail_cnt=0, ...；两个初始化脚本的 summary 闸门据此判定。
 -- =====================================================================

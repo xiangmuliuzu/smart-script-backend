@@ -33,6 +33,7 @@ import com.smartscript.platform.content.dto.AppPreviewDto;
 import com.smartscript.platform.content.dto.AppRankingItem;
 import com.smartscript.platform.content.dto.AppRankingResult;
 import com.smartscript.platform.content.dto.AppTagDto;
+import com.smartscript.platform.content.dto.AppWorkCharacterDto;
 import com.smartscript.platform.content.dto.AppWorkDto;
 import com.smartscript.platform.content.dto.AppWorkFileDto;
 import com.smartscript.platform.content.dto.AppWorkQuery;
@@ -49,6 +50,7 @@ import com.smartscript.platform.content.mapper.SysTagMapper;
 import com.smartscript.platform.content.mapper.SysWorkChapterMapper;
 import com.smartscript.platform.content.mapper.SysWorkFileMapper;
 import com.smartscript.platform.content.service.IAppBookstoreService;
+import com.smartscript.platform.content.service.IAppWorkCharacterService;
 import com.smartscript.platform.identity.IdentityProvider;
 
 /**
@@ -137,6 +139,10 @@ public class AppBookstoreServiceImpl implements IAppBookstoreService
 
     @Autowired
     private IdentityProvider identityProvider;
+
+    /** 角色头像：详情页只读下发已设置头像的人物。 */
+    @Autowired
+    private IAppWorkCharacterService characterService;
 
     @Override
     public List<SysBanner> listBanners(String position)
@@ -405,6 +411,8 @@ public class AppBookstoreServiceImpl implements IAppBookstoreService
         if (work != null)
         {
             fillTags(List.of(work));
+            // 人物介绍只在详情下发：只取已设置头像的启用角色，列表接口不带
+            work.setCharacters(characterService.listForReader(workId));
             // 作品级试读状态需含作者逐章标记的免费章节：preview_enabled/preview_episodes
             // 全项目无写入方，只认这两列会恒显示「未开启试读」
             work.setFreeChapterCount(chapterMapper.countFreeChapters(workId));

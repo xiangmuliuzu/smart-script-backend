@@ -126,6 +126,9 @@ public class AppAuthSecurityConfig
                                 "/api/v1/content/rankings",
                                 "/api/v1/content/drama-feed",
                                 "/api/v1/content/external-dramas/**",
+                                // 预置动漫头像：读者详情直接引用图片地址，必须匿名可读
+                                "/api/v1/content/avatar-presets",
+                                "/api/v1/content/avatar-presets/**",
                                 "/api/v1/content/episodes/*").permitAll()
                         // 任务广场访客只读：可接单列表、聚合统计与任务详情。
                         // 详情用 {demandId:\d+} 限定单段数字路径，避免 * 把 source-script 等具名端点一起放过；
