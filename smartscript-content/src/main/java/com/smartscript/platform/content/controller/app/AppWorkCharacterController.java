@@ -22,7 +22,7 @@ import com.smartscript.platform.content.service.IAppWorkCharacterService;
  * 路径：/api/v1/content/works/{workId}/characters
  *    GET    角色列表（角色表为空时先从 AI 台账「主要人物」惰性导入）
  *    POST   手动新增人物
- *    PUT    修改姓名 / 别名 / 类型
+ *    PUT    修改身份 / 简介（姓名以 AI 台账为准，不支持改名）
  *    PUT    /{characterId}/avatar  绑定预置或上传头像
  *    DELETE /{characterId}/avatar  移除头像
  *

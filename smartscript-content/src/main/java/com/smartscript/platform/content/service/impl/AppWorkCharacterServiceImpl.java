@@ -7,6 +7,7 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import com.smartscript.platform.content.domain.SysAvatarPreset;
 import com.smartscript.platform.content.domain.SysWorkCharacter;
@@ -75,9 +76,10 @@ public class AppWorkCharacterServiceImpl implements IAppWorkCharacterService
     public List<AppWorkCharacterDto> listForAuthor(Long workId)
     {
         List<SysWorkCharacter> rows = characterMapper.selectActiveByWorkId(workId);
-        if (rows.isEmpty())
+        // 台账会随 AI 续写不断追加人物，故每次进入列表都做一次增量导入：
+        // 只补台账里新增的姓名，已存在（含已绑头像）的记录一律不动。
+        if (syncFromLedger(workId, rows))
         {
-            syncFromLedger(workId);
             rows = characterMapper.selectActiveByWorkId(workId);
         }
         return toDtoList(rows);
@@ -93,7 +95,9 @@ public class AppWorkCharacterServiceImpl implements IAppWorkCharacterService
     public AppWorkCharacterDto add(Long workId, String name, String alias, String roleType, String intro)
     {
         String cleanName = requireName(name);
-        if (characterMapper.countActiveName(workId, cleanName, null) > 0)
+        // 查重覆盖所有状态：唯一键 (work_id, name) 不区分 status，
+        // 只查启用记录会让同名停用记录在插入时撞唯一键变成 500。
+        if (characterMapper.countName(workId, cleanName, null) > 0)
         {
             throw new IllegalArgumentException("该人物已在列表中");
         }
@@ -104,7 +108,16 @@ public class AppWorkCharacterServiceImpl implements IAppWorkCharacterService
         character.setRoleType(normalizeOptional(roleType, ROLE_TYPE_MAX, "角色类型"));
         character.setIntro(normalizeOptional(intro, INTRO_MAX, "人物简介"));
         character.setSortNo(characterMapper.selectMaxSortNo(workId) + 1);
-        characterMapper.insertCharacter(character);
+        try
+        {
+            characterMapper.insertCharacter(character);
+        }
+        catch (DuplicateKeyException e)
+        {
+            // 两个请求同时通过上面的查重时，唯一键 (work_id, name) 兜底：
+            // 按业务错误返回 400，不把并发重复新增暴露成 500。
+            throw new IllegalArgumentException("该人物已在列表中");
+        }
         return toDto(characterMapper.selectActiveById(workId, character.getCharacterId()));
     }
 
@@ -116,12 +129,13 @@ public class AppWorkCharacterServiceImpl implements IAppWorkCharacterService
         {
             return null;
         }
-        String cleanName = requireName(name);
-        if (characterMapper.countActiveName(workId, cleanName, characterId) > 0)
+        // 姓名以 AI 台账为准，此处不允许改名：
+        // 改名后下次台账同步会把台账里的旧姓名当成新人物重新导入，列表出现重复。
+        String cleanName = name == null ? "" : name.trim();
+        if (!cleanName.isEmpty() && !cleanName.equals(existing.getName()))
         {
-            throw new IllegalArgumentException("该人物已存在，请换一个名字");
+            throw new IllegalArgumentException("人物姓名以 AI 台账为准，请到台账中修改");
         }
-        existing.setName(cleanName);
         existing.setAlias(normalizeOptional(alias, ALIAS_MAX, "别名"));
         existing.setRoleType(normalizeOptional(roleType, ROLE_TYPE_MAX, "角色类型"));
         // intro 缺省（null）表示本次不改简介，空字符串才清空
@@ -188,22 +202,38 @@ public class AppWorkCharacterServiceImpl implements IAppWorkCharacterService
     }
 
     /**
-     * 从台账「主要人物」导入姓名。
+     * 从台账「主要人物」增量导入姓名，返回是否插入了新人物。
      *
-     * 只插入不存在的人物；改名/删除不在本方法处理（旧记录保留为停用）。
+     * 只补台账中尚未出现在列表里的姓名；既有记录（含已绑定的头像、作者编辑过的简介）
+     * 一律不覆盖。排序接在现有最大 sort_no 之后，避免续写新增的人物排到主角前面。
+     *
+     * 姓名唯一由台账决定：[update] 已禁止改名，故不会出现「改名后旧姓名被重新导入」的重复。
      */
-    private void syncFromLedger(Long workId)
+    private boolean syncFromLedger(Long workId, List<SysWorkCharacter> existing)
     {
         SysWorkLedger ledger = ledgerMapper.selectByWorkId(workId);
         if (ledger == null || ledger.getCharacters() == null || ledger.getCharacters().trim().isEmpty())
         {
-            return;
+            return false;
         }
-        Set<String> seen = new HashSet<>();
-        int sortNo = 0;
+        Set<String> existingNames = new HashSet<>();
+        int nextSortNo = 1;
+        for (SysWorkCharacter row : existing)
+        {
+            if (row.getName() != null)
+            {
+                existingNames.add(row.getName());
+            }
+            int sortNo = row.getSortNo() == null ? 0 : row.getSortNo();
+            if (sortNo >= nextSortNo)
+            {
+                nextSortNo = sortNo + 1;
+            }
+        }
+        int added = 0;
         for (String raw : ledger.getCharacters().split("\\r?\\n"))
         {
-            if (sortNo >= IMPORT_LIMIT)
+            if (added >= IMPORT_LIMIT)
             {
                 break;
             }
@@ -220,7 +250,7 @@ public class AppWorkCharacterServiceImpl implements IAppWorkCharacterService
             }
             String name = matcher.group(1) == null ? "" : matcher.group(1).trim();
             if (name.isEmpty() || name.startsWith("第") || RESERVED_KEYS.contains(name)
-                    || name.length() > NAME_MAX || !seen.add(name))
+                    || name.length() > NAME_MAX || !existingNames.add(name))
             {
                 continue;
             }
@@ -228,9 +258,16 @@ public class AppWorkCharacterServiceImpl implements IAppWorkCharacterService
             character.setWorkId(workId);
             character.setName(name);
             character.setIntro(truncate(matcher.group(3), INTRO_MAX));
-            character.setSortNo(sortNo++);
-            characterMapper.insertIgnore(character);
+            character.setSortNo(nextSortNo);
+            // 只有真正插入才算新增：同名停用记录会让 insertIgnore 忽略本次插入，
+            // 若仍按行计数，每次进入列表都会白白重新查询一遍。
+            if (characterMapper.insertIgnore(character) > 0)
+            {
+                nextSortNo++;
+                added++;
+            }
         }
+        return added > 0;
     }
 
     private static String requireName(String name)

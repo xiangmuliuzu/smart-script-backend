@@ -29,7 +29,7 @@ public interface SysWorkCharacterMapper
     /** 台账同步：按 (work_id, name) 去重插入，已存在则忽略，返回影响行数。 */
     int insertIgnore(SysWorkCharacter character);
 
-    /** 修改姓名 / 别名 / 类型。 */
+    /** 修改别名 / 类型 / 简介（姓名以台账为准，不在此改）。 */
     int updateBase(SysWorkCharacter character);
 
     /** 绑定头像（预置或上传）。 */
@@ -39,8 +39,13 @@ public interface SysWorkCharacterMapper
     /** 移除头像。 */
     int clearAvatar(@Param("workId") Long workId, @Param("characterId") Long characterId);
 
-    /** 同名启用角色计数（改名时排除自身）。 */
-    int countActiveName(@Param("workId") Long workId, @Param("name") String name,
+    /**
+     * 同名角色计数（不区分状态）。
+     *
+     * 唯一键 (work_id, name) 覆盖所有状态，查重必须同样覆盖，
+     * 否则同名停用记录会让新增直接撞唯一键变成 500。
+     */
+    int countName(@Param("workId") Long workId, @Param("name") String name,
             @Param("excludeId") Long excludeId);
 
     /** 当前最大排序号，用于手动新增。 */

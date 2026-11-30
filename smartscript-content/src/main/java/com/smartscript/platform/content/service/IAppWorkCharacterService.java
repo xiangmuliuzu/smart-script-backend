@@ -8,7 +8,7 @@ import com.smartscript.platform.content.dto.AppWorkCharacterDto;
  * 作品角色与头像绑定 服务接口
  *
  * 数据来源：sys_work_character（权威绑定）+ sys_work_ledger.characters（首次导入来源）。
- * 规则：台账只新增不删除；改名/删除的旧记录置停用、保留头像。
+ * 规则：台账只新增不删除；姓名以台账为准，不接受改名。
  *
  * @author smartscript
  */
@@ -38,9 +38,9 @@ public interface IAppWorkCharacterService
     AppWorkCharacterDto add(Long workId, String name, String alias, String roleType, String intro);
 
     /**
-     * 修改姓名 / 别名 / 类型 / 简介。
+     * 修改别名 / 类型 / 简介（姓名以 AI 台账为准，不在此改名）。
      *
-     * @return 更新后的角色；不存在返回 null；同名为空/重复时抛 IllegalArgumentException
+     * @return 更新后的角色；不存在返回 null；传入与现有姓名不同的姓名时抛 IllegalArgumentException
      */
     AppWorkCharacterDto update(Long workId, Long characterId, String name, String alias, String roleType, String intro);
 

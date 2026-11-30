@@ -66,8 +66,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
 	<update id="updateBase" parameterType="SysWorkCharacter">
 		update sys_work_character
-		set name = #{name},
-		    alias = #{alias},
+		set alias = #{alias},
 		    role_type = #{roleType},
 		    intro = #{intro},
 		    update_time = now()
@@ -86,9 +85,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		where character_id = #{characterId} and work_id = #{workId} and status = '0'
 	</update>
 
-	<select id="countActiveName" resultType="int">
+	<!-- 查重不区分状态：唯一键 (work_id, name) 覆盖所有状态 -->
+	<select id="countName" resultType="int">
 		select count(1) from sys_work_character
-		where work_id = #{workId} and name = #{name} and status = '0'
+		where work_id = #{workId} and name = #{name}
 		<if test="excludeId != null">
 			and character_id &lt;&gt; #{excludeId}
 		</if>
