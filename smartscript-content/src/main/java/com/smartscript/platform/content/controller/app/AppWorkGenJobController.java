@@ -13,8 +13,10 @@ import com.smartscript.platform.api.AppApiResponse;
 import com.smartscript.platform.content.domain.WorkGenEpisode;
 import com.smartscript.platform.content.domain.WorkGenJob;
 import com.smartscript.platform.content.dto.AppWorkGenJobRequest;
+import com.smartscript.platform.content.dto.AppWorkGenKickoffRequest;
 import com.smartscript.platform.content.service.IAppChapterAuthorService;
 import com.smartscript.platform.content.service.IWorkGenJobService;
+import com.smartscript.platform.content.service.impl.BatchKickoffService;
 import com.smartscript.platform.content.service.impl.WorkGenJobServiceImpl;
 import com.smartscript.platform.identity.IdentityProvider;
 
@@ -49,13 +51,17 @@ public class AppWorkGenJobController
 
     private final IWorkGenJobService jobService;
 
+    private final BatchKickoffService kickoffService;
+
     private final IdentityProvider identityProvider;
 
     public AppWorkGenJobController(IAppChapterAuthorService chapterService,
-            IWorkGenJobService jobService, IdentityProvider identityProvider)
+            IWorkGenJobService jobService, BatchKickoffService kickoffService,
+            IdentityProvider identityProvider)
     {
         this.chapterService = chapterService;
         this.jobService = jobService;
+        this.kickoffService = kickoffService;
         this.identityProvider = identityProvider;
     }
 
@@ -85,6 +91,38 @@ public class AppWorkGenJobController
         {
             WorkGenJob created = jobService.create(identityProvider.currentUserId(), workId, job);
             return AppApiResponse.ok(progress(created));
+        }
+        catch (IllegalStateException e)
+        {
+            return AppApiResponse.fail(CODE_CONFLICT, e.getMessage());
+        }
+        catch (IllegalArgumentException e)
+        {
+            return AppApiResponse.fail(CODE_BAD_REQUEST, e.getMessage());
+        }
+    }
+
+    /** AI 起稿一键生成整季：按已确认资料生成 N 集事件卡并直接入队（最多 50 集）。 */
+    @PostMapping("/works/{workId}/gen-jobs/kickoff")
+    public AppApiResponse<Map<String, Object>> kickoff(@PathVariable Long workId,
+            @RequestBody(required = false) AppWorkGenKickoffRequest request)
+    {
+        String denied = checkAccess(workId);
+        if (denied != null)
+        {
+            return AppApiResponse.fail(deniedCode(denied), denied);
+        }
+        int episodes = request == null || request.getEpisodes() == null ? 12 : request.getEpisodes();
+        if (episodes < 1 || episodes > BatchKickoffService.MAX_EPISODES)
+        {
+            return AppApiResponse.fail(CODE_BAD_REQUEST,
+                    "一次最多生成 " + BatchKickoffService.MAX_EPISODES + " 集，请调整集数");
+        }
+        try
+        {
+            Map<String, Object> progress = kickoffService.kickoff(identityProvider.currentUserId(), workId,
+                    episodes, request.getModel(), request.getGenre(), request.getUserPrompt());
+            return AppApiResponse.ok(progress);
         }
         catch (IllegalStateException e)
         {

@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smartscript.platform.content.mapper.AiPromptMapper">
+
+    <resultMap type="com.smartscript.platform.content.domain.AiPrompt" id="AiPromptResult">
+        <id     property="promptId"       column="prompt_id" />
+        <result property="promptKey"      column="prompt_key" />
+        <result property="promptName"     column="prompt_name" />
+        <result property="capability"     column="capability" />
+        <result property="scene"          column="scene" />
+        <result property="content"        column="content" />
+        <result property="defaultContent" column="default_content" />
+        <result property="variables"      column="variables" />
+        <result property="locked"         column="locked" />
+        <result property="status"         column="status" />
+        <result property="createTime"     column="create_time" />
+        <result property="updateTime"     column="update_time" />
+        <result property="remark"         column="remark" />
+        <result property="contentLength"  column="content_len" />
+    </resultMap>
+
+    <sql id="selectAiPromptVo">
+        select prompt_id, prompt_key, prompt_name, capability, scene, content, default_content,
+               variables, locked, status, create_time, update_time, remark
+        from sys_ai_prompt
+    </sql>
+
+    <select id="selectPromptList" parameterType="com.smartscript.platform.content.domain.AiPrompt" resultMap="AiPromptResult">
+        select prompt_id, prompt_key, prompt_name, capability, scene, variables, locked, status,
+               length(content) as content_len, create_time, update_time, remark
+        from sys_ai_prompt
+        <where>
+            <if test="promptKey != null and promptKey != ''">
+                and prompt_key like concat('%', #{promptKey}, '%')
+            </if>
+            <if test="capability != null and capability != ''">
+                and capability = #{capability}
+            </if>
+            <if test="status != null and status != ''">
+                and status = #{status}
+            </if>
+        </where>
+        order by prompt_id asc
+    </select>
+
+    <select id="selectPromptById" parameterType="Long" resultMap="AiPromptResult">
+        <include refid="selectAiPromptVo" />
+        where prompt_id = #{promptId}
+    </select>
+
+    <select id="selectPromptByKey" parameterType="String" resultMap="AiPromptResult">
+        <include refid="selectAiPromptVo" />
+        where prompt_key = #{promptKey}
+    </select>
+
+    <select id="countPrompts" resultType="int">
+        select count(1) from sys_ai_prompt
+    </select>
+
+    <insert id="insertPrompt" parameterType="com.smartscript.platform.content.domain.AiPrompt" useGeneratedKeys="true" keyProperty="promptId">
+        insert into sys_ai_prompt (prompt_key, prompt_name, capability, scene, content, default_content,
+                                   variables, locked, status, create_time, update_time, remark)
+        values (#{promptKey}, #{promptName}, #{capability}, #{scene}, #{content,jdbcType=LONGVARCHAR},
+                #{defaultContent,jdbcType=LONGVARCHAR}, #{variables}, #{locked}, #{status},
+                sysdate(), sysdate(), #{remark})
+    </insert>
+
+    <update id="updatePrompt" parameterType="com.smartscript.platform.content.domain.AiPrompt">
+        update sys_ai_prompt
+        <set>
+            <if test="promptName != null and promptName != ''">prompt_name = #{promptName},</if>
+            <if test="capability != null and capability != ''">capability = #{capability},</if>
+            <if test="scene != null and scene != ''">scene = #{scene},</if>
+            <if test="variables != null">variables = #{variables},</if>
+            <if test="locked != null and locked != ''">locked = #{locked},</if>
+            <if test="content != null">content = #{content,jdbcType=LONGVARCHAR},</if>
+            <if test="defaultContent != null">default_content = #{defaultContent,jdbcType=LONGVARCHAR},</if>
+            <if test="status != null and status != ''">status = #{status},</if>
+            <if test="remark != null">remark = #{remark},</if>
+            update_time = sysdate()
+        </set>
+        where prompt_id = #{promptId}
+    </update>
+</mapper>

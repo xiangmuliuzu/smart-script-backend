@@ -36,6 +36,8 @@ import com.smartscript.platform.content.exception.AiServiceUnavailableException;
 import com.smartscript.platform.content.domain.AiChannel;
 import com.smartscript.platform.content.domain.SysWorkLedger;
 import com.smartscript.platform.content.service.AiCallResult;
+import com.smartscript.platform.content.service.AiPromptService;
+import com.smartscript.platform.content.service.AiPrompts;
 import com.smartscript.platform.content.service.AiServiceClient;
 import com.smartscript.platform.content.service.ChapterSummarySupport;
 import com.smartscript.platform.content.service.ChapterReviewSupport;
@@ -163,6 +165,10 @@ public class AiWriteServiceImpl implements IAiWriteService
 
     @Autowired(required = false)
     private com.smartscript.platform.review.service.RiskCheckService riskCheckService;
+
+    /** 提示词配置（管理端可编辑；缺失时回落内置默认）。 */
+    @Autowired(required = false)
+    private AiPromptService promptService;
 
     /** 内容风控（测试无 Bean 时跳过，生产必注入） */
     void checkContent(Long userId, String text)
@@ -414,6 +420,24 @@ public class AiWriteServiceImpl implements IAiWriteService
                 Math.max(1, r.getTotalTokens()), r.isTruncated());
         result.setContent(r.getContent());
         return result;
+    }
+
+    /**
+     * 起稿后一键生成整季：直接用已确认的作品资料（五段设定文本）生成分集事件卡。
+     *
+     * 与大纲流式的区别：不再重写五段设定，所以人物名、关系、道具口径与资料确认页完全一致。
+     * 只负责按渠道/模型路由调用，积分与记录由调用方（BatchKickoffService）统一处理。
+     */
+    public AiCallResult episodeCards(String settingText, String genre, int count, String model,
+            java.util.function.Consumer<String> onDelta)
+    {
+        AiChannel channel = resolveChannel(model);
+        String style = "共 " + count + " 集";
+        return (channel == null)
+                ? aiServiceClient.episodeCardsFromSetting("", genre, style, settingText, null, null, onDelta,
+                        null, null, null)
+                : aiServiceClient.episodeCardsFromSetting("", genre, style, settingText, null, null, onDelta,
+                        channel.getBaseUrl(), channel.getApiKey(), channelModel(channel, model));
     }
 
     /** 把 AI 流式返回的完整大纲文本解析为 JsonNode（与同步路径共用 parseJson 语义）。 */
@@ -1114,7 +1138,7 @@ public class AiWriteServiceImpl implements IAiWriteService
             log.debug("读取状态板失败 workId={}：{}", workId, e.getMessage());
         }
         AiChannel channel = resolveChannel(model);
-        String system = ChapterReviewSupport.reviewSystemPrompt();
+        String system = promptText(AiPrompts.REVIEW, java.util.Map.of());
         String user = ChapterReviewSupport.reviewUserPrompt(displayTitle, prevSummary, settingText, ledgerText,
                 stateBoard, ChapterSummarySupport.clipBody(body, ChapterSummarySupport.BODY_CLIP));
         AiCallResult r = (channel == null)
@@ -1192,7 +1216,12 @@ public class AiWriteServiceImpl implements IAiWriteService
         {
             throw new IllegalArgumentException("本卷还没有可用的章节摘要，先逐集生成摘要再建卷快照");
         }
-        String system = ChapterReviewSupport.snapshotSystemPrompt(volume, start, end);
+        java.util.Map<String, String> snapshotVars = new java.util.HashMap<>();
+        snapshotVars.put("volumeNo", String.valueOf(volume));
+        snapshotVars.put("start", String.valueOf(start));
+        snapshotVars.put("end", String.valueOf(end));
+        snapshotVars.put("maxChars", String.valueOf(ChapterReviewSupport.SNAPSHOT_MAX));
+        String system = promptText(AiPrompts.REVIEW_SNAPSHOT, snapshotVars);
         String user = ChapterReviewSupport.snapshotUserPrompt(ledgerText, summaries.toString());
         checkContent(userId, summaries.toString());
         AiChannel channel = resolveChannel(model);
@@ -1312,38 +1341,21 @@ public class AiWriteServiceImpl implements IAiWriteService
         }
     }
 
-    /** 摘要/台账抽取的系统提示（固定输出 JSON，禁止改写正文）。 */
-    private static String buildSummarySystemPrompt()
+    /** 摘要/台账抽取的系统提示（固定输出 JSON，禁止改写正文）。管理端可改措辞，占位符不能删。 */
+    private String buildSummarySystemPrompt()
     {
-        return "你是剧本统筹，负责把一集正文整理成「本章摘要」和「创作台账更新」，供下一集续写参考。\n"
-                + "要求：\n"
-                + "1. 只依据给出的正文与既有台账，不编造未出现的人物、设定或情节。\n"
-                + "2. summary：本集摘要，120~200 字，写清本集发生的事件、冲突推进、人物状态变化与结尾钩子；不写评价或推荐语。\n"
-                + "3. ledger：只写本集新增或需要修改的条目，不要复述既有台账原文；"
-                + "但 props 例外——每次都要输出完整道具档案。"
-                + "每类给出若干行短句，一行一条（全书主线、人物身份状态、关系变化、伏笔、"
-                + "本集的时间地点、关键道具去向、重要道具档案、写法基线、新出现的悬念）。本集没有涉及的类别填空字符串 \"\"。\n"
-                + "    台账是全书唯一事实源：正文与台账冲突时以台账为准，不得顺着正文改数字。\n"
-                + "    九个键的含义：\n"
-                + "    storySummary 故事简介：主线推进到哪一步；\n"
-                + "    characters 人物卡：出场人物的身份、性格、当前状态；\n"
-                + "    relations 关系状态：人物关系及其变化；\n"
-                + "    foreshadow 伏笔：埋在哪一集、计划或是否回收；\n"
-                + "    timeline 时间线：按集记录时间与地点；\n"
-                + "    items 物品位置：本集关键道具在谁手里、在哪（逐集流水）；件数不写在这里，也不得改动件数，件数以 props 为准；\n"
-                + "    props 重要道具档案：一行一件，格式「名称｜件数｜当前持有人｜状态（在手/已交付/已损毁/下落不明）｜外观或特殊能力」；"
-                + "每次输出完整档案（含本集没变化的道具），同名道具只保留一行；件数只能沿用旧值，"
-                + "正文没有明确写增减时不得改数字；已交付过的道具状态保持「已交付给某某」，"
-                + "不得无过渡地退回「在手」，除非正文明确写被退回；\n"
-                + "    styleGuide 写法基线：叙述人称、每集字数区间、对白与叙述比例、标点与段落规则、禁用写法（括注体/心理独白/场景头/镜头术语等）；"
-                + "首次生成时从正文提取并固定，之后只在正文确实改了写法时才更新，与基线一致就填空串；\n"
-                + "    threads 未解线索：尚未解释的悬念、约定与期限，一行一条，格式「悬念或约定｜涉及人｜计划兑现点（写“第N集”，实在未定写“未定”）｜状态（未结/已结）」；"
-                + "本集出现但还没兑现的承诺、约期、期限必须写进来并标好兑现点，已经兑现的标「已结」；"
-                + "兑现点不是本集、也不用在本集解决的长线悬念必须保留，不得为了收线提前解决。\n"
-                + com.smartscript.platform.content.service.WorkTimelineSupport.schemaHint()
-                + "6. summary 必须放在 JSON 最前面、写完整；严格输出一个 JSON 对象，结构如下（值替换为实际内容）：\n"
-                + ChapterSummarySupport.emptyLedgerJson() + "\n"
-                + "不要 Markdown 代码块，不要任何解释文字。";
+        Map<String, String> vars = new java.util.HashMap<>();
+        vars.put("timelineSchema", promptText(AiPrompts.SUMMARY_TIMELINE, java.util.Map.of()));
+        vars.put("emptyLedger", ChapterSummarySupport.emptyLedgerJson());
+        return promptText(AiPrompts.SUMMARY, vars);
+    }
+
+    /** 库内可编辑提示词优先，缺配置时回落内置默认（AiPromptService 不存在也不影响调用）。 */
+    private String promptText(String key, Map<String, String> vars)
+    {
+        return promptService == null
+                ? AiPrompts.renderDefault(key, vars)
+                : promptService.render(key, vars);
     }
 
     private String resolveSkillContent(Long skillId)

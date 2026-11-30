@@ -71,33 +71,34 @@ public final class WorkGenPromptSupport
      */
     public static String buildBootstrapPrompt(WorkGenJob job)
     {
-        StringBuilder prompt = new StringBuilder();
-        prompt.append("你是这部长篇剧集的创作统筹。正式写第 1 集之前，先按用户设定起草这部作品的创作台账基线，之后每一集都沿用这份基线。\n")
-                .append("【题材】").append(safe(job.getGenre())).append('\n')
-                .append("【计划集数】").append(job.getTotal() == null ? "" : job.getTotal()).append('\n')
-                .append("【用户要求】").append(safe(job.getUserPrompt())).append('\n');
+        return buildBootstrapPrompt(job, null);
+    }
+
+    /**
+     * 台账基线起草提示词（管理端「提示词配置」可覆盖指令段）。
+     *
+     * @param prompts 提示词服务，可为 null（回落内置默认）
+     */
+    public static String buildBootstrapPrompt(WorkGenJob job, AiPromptService prompts)
+    {
         String outline = safe(job.getOutline());
-        if (!outline.isEmpty())
-        {
-            prompt.append("【剧本大纲】\n").append(head(outline, 3000)).append('\n');
-        }
+        String outlineBlock = outline.isEmpty() ? "" : "【剧本大纲】\n" + head(outline, 3000) + "\n";
         String characters = safe(job.getCharacters());
-        if (!characters.isEmpty())
-        {
-            prompt.append("【已有的人物设定（合并，不要改名）】\n").append(tail(characters, 900)).append('\n');
-        }
-        prompt.append("起草规则：\n")
-                .append("1. props：一行一件全剧重要道具，格式「名称｜件数｜持有人｜当前状态｜外观与辨识特征」。")
-                .append("一件道具只能占一行，禁止在一行里用分号再列第二件；件数只能有一个口径，")
-                .append("大纲没写清就写「待定」，绝不自行编出第二套件数（例如不要同时出现十二面与十三面）。\n")
-                .append("2. styleGuide：写成可直接执行的写法规则——叙述人称、句子长短、对白与叙述比例、禁用写法；")
-                .append("每集字数只设上限「不超过 1500 字，不设下限」（这是本系统正文生成口径，不得写成三千字或长篇字数）；")
-                .append("不要写「文风细腻」这类形容词，整段 80-200 字。\n")
-                .append("3. characters：一人一行，格式「姓名｜身份｜性格｜与其他人物关系」，只写题材、大纲和要求里会出现的人。\n")
-                .append("4. roster：全部人物姓名，用顿号分隔。\n")
-                .append("只输出 JSON，不要任何解释：")
-                .append("{\"props\":\"\",\"styleGuide\":\"\",\"characters\":\"\",\"roster\":\"\"}");
-        return prompt.toString();
+        String charactersBlock = characters.isEmpty() ? ""
+                : "【已有的人物设定（合并，不要改名）】\n" + tail(characters, 900) + "\n";
+        Map<String, String> vars = new LinkedHashMap<>();
+        vars.put("genre", safe(job.getGenre()));
+        vars.put("total", job.getTotal() == null ? "" : String.valueOf(job.getTotal()));
+        vars.put("userPrompt", safe(job.getUserPrompt()));
+        vars.put("outlineBlock", outlineBlock);
+        vars.put("charactersBlock", charactersBlock);
+        return render(prompts, AiPrompts.BATCH_BOOTSTRAP, vars);
+    }
+
+    /** 取提示词：库内可编辑版本优先，缺失回落内置默认。 */
+    private static String render(AiPromptService prompts, String key, Map<String, String> vars)
+    {
+        return prompts == null ? AiPrompts.renderDefault(key, vars) : prompts.render(key, vars);
     }
 
     /** 解析台账基线起草结果；缺项返回空串，交给调用方决定是否跳过。 */
@@ -242,17 +243,21 @@ public final class WorkGenPromptSupport
     public static String buildEpisodePrompt(WorkGenJob job, WorkGenEpisode episode,
             SysWorkLedger ledger, List<SysWorkChapter> chapters, List<Map<String, Object>> volumes)
     {
-        return buildEpisodePrompt(job, episode, ledger, chapters, volumes, "");
+        return buildEpisodePrompt(job, episode, ledger, chapters, volumes, "", null);
     }
 
-    /**
-     * 组装一集的完整提示词（带时间线上下文）。
-     *
-     * @param timelineBlock 时间线注入块（最近事件 + 未兑现约定/伏笔），可为空
-     */
+    /** 组装一集的完整提示词（带时间线上下文）。 */
     public static String buildEpisodePrompt(WorkGenJob job, WorkGenEpisode episode,
             SysWorkLedger ledger, List<SysWorkChapter> chapters, List<Map<String, Object>> volumes,
             String timelineBlock)
+    {
+        return buildEpisodePrompt(job, episode, ledger, chapters, volumes, timelineBlock, null);
+    }
+
+    /** 组装一集的完整提示词（管理端「提示词配置」可覆盖指令段）。 */
+    public static String buildEpisodePrompt(WorkGenJob job, WorkGenEpisode episode,
+            SysWorkLedger ledger, List<SysWorkChapter> chapters, List<Map<String, Object>> volumes,
+            String timelineBlock, AiPromptService prompts)
     {
         String outline = safe(job.getOutline());
         String title = safe(episode.getTitle());
@@ -278,25 +283,11 @@ public final class WorkGenPromptSupport
         String summaryBlock = chapterSummaryBlock(chapters, episode.getNo());
         String styleProfile = detectStyle(chapters, episode.getNo());
 
-        StringBuilder prompt = new StringBuilder();
-        prompt.append("请把下面这集写成一集正文（小说体，不是剧本格式；对白用中文引号，不写“角色：”前缀）。只写本集，不复述上一集已经发生的情节。\n")
-                .append("写法：以动作和对白推进，沿用台账里的写法基线（人称、句式、对白与叙述比例、标点一致）；")
-                .append("开头一句自然交代地点和时间，不要写场景头、镜号、景别、运镜，不要写整段心理独白。\n")
-                .append(styleLockBlock(styleProfile))
-                .append("集名：").append(title).append('\n')
-                .append("本集事件卡：\n").append(card).append('\n')
-                .append("必须把本集事件卡的五个节点（开场承接、本集事件、冲突与推进、结果或反转、结尾钩子）全部写进正文，不能只写开头就停；")
-                .append("每个节点至少落成一段具体动作或对白，不许用一个短句概括后直接跳到下一节点，也不许写到第四个节点就收尾。\n")
-                .append("开场承接是硬要求：正文前两段必须交代清三件事——上一集最后停在哪个动作或画面、本集从哪个动作接起、中间隔了多久；")
-                .append("这三件事只能用人物动作、对白或场景细节写出来，禁止旁白式说明：不许出现「上一刻」「上集结尾」「这一段紧接上集」「同一个场景，中间没有隔开时间」这类叙述者口吻的交代。")
-                .append("确需换场时，用一句话说明属于「上集已收束／开启新的过渡事件／切到另一视角」，同样要落在人物动作里。")
-                .append("若上一集结尾停在对话或动作中途（话没答完、动作没做完、场面被打断在半句上），本集正文前 100 字内必须给出回应：由被问的一方开口，正面答复、明确拒绝、反问或被迫打断，都要落成具体的一句对白；")
-                .append("回应之后才允许推进事件卡的后续节点。不许让上一集开口的人在没得到任何答复的情况下离场或直接换场，")
-                .append("更不许上一集还在对话、本集一开头人就到了别处办别的事，这种写法判为不合格，会被退回重写。")
-                .append("不许同一人物不提任何时间与起因就直接出现在新场景做新的事，这种写法判为不合格，会被退回重写。")
-                .append("结尾钩子必须是本集新发生的事。\n")
-                .append("篇幅：正文不超过 1500 字（含标点），不设下限，写到把事件卡五个节点写透即可；不得为凑字铺陈，也不得超出 1500 字。\n")
-                .append("一致性：数字、日期、人物生死、道具件数与下面的硬事实清单一律不得冲突；若要改变某项状态，必须写出触发它的过渡事件，不能无因突变。\n");
+        Map<String, String> vars = new LinkedHashMap<>();
+        vars.put("title", title);
+        vars.put("card", card);
+        StringBuilder prompt = new StringBuilder(render(prompts, AiPrompts.BATCH_EPISODE, vars));
+        prompt.append(styleLockBlock(styleProfile));
         appendBlock(prompt, guard);
         appendBlock(prompt, WorkGenConsistencySupport.hardFactsBlock(ledger, episode.getNo()));
         appendBlock(prompt, WorkStateBoardSupport.block(ledger, episode.getNo()));
@@ -412,12 +403,19 @@ public final class WorkGenPromptSupport
     public static String buildContinuation(String existing, WorkGenJob job, WorkGenEpisode episode,
             SysWorkLedger ledger)
     {
-        StringBuilder prompt = new StringBuilder();
-        prompt.append("请从已有正文末尾接着写完“").append(safe(episode.getTitle()))
-                .append("”这一集剧本，总长度不超过 1500 字，保持动作与对白推进，不要重复已有正文、不要写场景头或镜头术语。\n")
-                .append("全剧事件卡：\n").append(safe(job.getOutline()))
-                .append("\n本集事件卡：\n").append(safe(episode.getCard()))
-                .append("\n已有正文末尾：\n").append(tail(existing, 3000));
+        return buildContinuation(existing, job, episode, ledger, null);
+    }
+
+    /** 续写提示词（管理端「提示词配置」可覆盖指令段）。 */
+    public static String buildContinuation(String existing, WorkGenJob job, WorkGenEpisode episode,
+            SysWorkLedger ledger, AiPromptService prompts)
+    {
+        Map<String, String> vars = new LinkedHashMap<>();
+        vars.put("title", safe(episode.getTitle()));
+        vars.put("outline", safe(job.getOutline()));
+        vars.put("card", safe(episode.getCard()));
+        vars.put("existing", tail(existing, 3000));
+        StringBuilder prompt = new StringBuilder(render(prompts, AiPrompts.BATCH_CONTINUATION, vars));
         String guard = stateGuardBlock(splitRoster(job.getRoster()),
                 ledger == null ? "" : ledger.getItems(),
                 ledger == null ? "" : ledger.getProps(),

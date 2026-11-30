@@ -45,6 +45,10 @@ public class BlueprintService
     private final TransactionTemplate transaction;
     private final Set<Long> generatingSessions = ConcurrentHashMap.newKeySet();
 
+    /** 提示词配置服务（可缺省：缺省时回落内置默认） */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.smartscript.platform.content.service.AiPromptService promptService;
+
     public BlueprintService(AiWriteServiceImpl ai, AppAiWriteRecordMapper records, IAppWorkManageService works,
             IAppWorkLedgerService ledgers, IdentityProvider identity, PlatformTransactionManager manager)
     {
@@ -374,11 +378,36 @@ public class BlueprintService
         return "storyCore".equals(section) ? "story" : section;
     }
 
-    private static String prompt(List<String> sections)
+    private String prompt(List<String> sections)
     {
-        return "根据起稿设定和作者说明制作短剧作品资料，返回且仅返回下列字段。"
-                + "大纲仅写三幕推进，不生成章节或分集事件卡。引用已有对象时使用准确姓名或 key。\n"
-                + String.join("\n", sections.stream().map(BlueprintStructure::schema).toList());
+        List<String> lines = sections.stream().map(this::schema).toList();
+        Map<String, String> vars = new LinkedHashMap<>();
+        vars.put("sections", String.join("\n", lines));
+        return promptText(com.smartscript.platform.content.service.AiPrompts.BLUEPRINT, vars);
+    }
+
+    /** 各段输出 schema：库内可编辑，缺配置时回落内置默认。 */
+    private String schema(String section)
+    {
+        String key = switch (section)
+        {
+            case "storyCore" -> com.smartscript.platform.content.service.AiPrompts.BLUEPRINT_STORY_CORE;
+            case "world" -> com.smartscript.platform.content.service.AiPrompts.BLUEPRINT_WORLD;
+            case "outline" -> com.smartscript.platform.content.service.AiPrompts.BLUEPRINT_OUTLINE;
+            case "characters" -> com.smartscript.platform.content.service.AiPrompts.BLUEPRINT_CHARACTERS;
+            case "items" -> com.smartscript.platform.content.service.AiPrompts.BLUEPRINT_ITEMS;
+            case "relations" -> com.smartscript.platform.content.service.AiPrompts.BLUEPRINT_RELATIONS;
+            default -> throw new IllegalArgumentException("未知作品资料类型");
+        };
+        return promptText(key, Map.of());
+    }
+
+    /** 库内可编辑提示词优先，缺配置时回落内置默认。 */
+    private String promptText(String key, Map<String, String> vars)
+    {
+        return promptService == null
+                ? com.smartscript.platform.content.service.AiPrompts.renderDefault(key, vars)
+                : promptService.render(key, vars);
     }
 
     private record Generated(ObjectNode blueprint, int tokens, String model, boolean truncated) { }

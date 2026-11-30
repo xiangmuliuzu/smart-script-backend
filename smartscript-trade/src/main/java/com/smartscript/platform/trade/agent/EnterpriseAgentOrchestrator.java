@@ -58,6 +58,19 @@ public class EnterpriseAgentOrchestrator
     private final ObjectMapper json = new ObjectMapper();
     private final Set<Long> runningSessions = ConcurrentHashMap.newKeySet();
 
+    /** 提示词配置服务（可缺省：缺省时回落内置默认） */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.smartscript.platform.content.service.AiPromptService promptService;
+
+    /** 选本顾问系统提示：管理端可改措辞，缺配置时回落内置默认。 */
+    private String systemPrompt()
+    {
+        return promptService == null
+                ? SYSTEM
+                : promptService.render(com.smartscript.platform.content.service.AiPrompts.AGENT_SELECTION,
+                        java.util.Map.of());
+    }
+
     public EnterpriseAgentOrchestrator(AiServiceClient ai, EnterpriseAgentToolRegistry tools,
             EnterpriseAgentSessions sessions)
     {
@@ -79,7 +92,7 @@ public class EnterpriseAgentOrchestrator
         {
             var turn = sessions.start(userId, sessionId, question);
             List<Map<String, Object>> context = new ArrayList<>();
-            context.add(message("system", SYSTEM));
+            context.add(message("system", systemPrompt()));
             context.addAll(history(turn.history()));
             context.add(message("user", question));
             List<Map<String, Object>> definitions = tools.definitions();
@@ -94,7 +107,7 @@ public class EnterpriseAgentOrchestrator
                     : step == 1 ? "正在分析您的采购诉求…" : "正在根据查询结果继续分析…"));
                 if (finalStep)
                 {
-                    context.set(0, message("system", SYSTEM
+                    context.set(0, message("system", systemPrompt()
                         + "\n工具阶段已结束。请仅用 1～2 句温和自然的中文做简短导语（有推荐卡片时不超过 70 字），不要输出任何工具名、字段名、标签编号、检索表、对比表或 XML/DSML 标签。"));
                 }
                 var streamGuard = finalStep ? new MarkupStreamFilter(text -> streamDelta(sink, text)) : null;

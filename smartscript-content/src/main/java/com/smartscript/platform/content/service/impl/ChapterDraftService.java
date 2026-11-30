@@ -33,8 +33,6 @@ public class ChapterDraftService
 {
     private static final String DRAFT_TYPE = "chapter-draft";
     private static final String META_TYPE = "chapter-meta";
-    private static final String META_SCHEMA = "cast 和 items 为 [{key,name,role,change}]，edges 为 [{a,b,label,dash}]。"
-            + "关系两端必须出现在本章 cast 中。仅列本章实际出现的成员，缺资料时返回空数组。";
     private static final Pattern CHARACTER_ROW = Pattern.compile(
             "^[#>*·•\\s-]*([\\p{L}][\\p{L}\\p{N}· ]{0,23})\\s*(?:[（(][^）)]{0,40}[）)])?\\s*[：:]\\s*(.*)$");
     private static final Set<String> ROSTER_HEADERS = Set.of("姓名", "身份", "性格", "动机", "目标", "状态", "背景", "当前状态",
@@ -48,6 +46,10 @@ public class ChapterDraftService
     private final SysWorkLedgerMapper ledgers;
     private final IdentityProvider identity;
     private final TransactionTemplate transaction;
+
+    /** 提示词配置服务（可缺省：缺省时回落内置默认） */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.smartscript.platform.content.service.AiPromptService promptService;
 
     public ChapterDraftService(AiWriteServiceImpl ai, AppAiWriteRecordMapper records, SysContentWorkMapper works,
             SysWorkChapterMapper chapters, SysWorkLedgerMapper ledgers, IdentityProvider identity,
@@ -93,10 +95,8 @@ public class ChapterDraftService
                         : content.substring(content.offsetByCodePoints(0, count - 800)));
             }
         }
-        String system = "根据作品资料、三幕节拍及前情，为指定章节拟定标题和不超过 500 字的概要，写清承接动作、推进、结果和结尾。"
-                + "只写本章资料。title、summary 和 metadata 的人物只能来自 roster，禁止新增任何有名人物。"
-                + "标题和概要提到的有名人物均须列入 cast；物品来自 itemRoster，关系两端使用人物 key。"
-                + "输出 {title,summary,cast,items,edges}。" + META_SCHEMA;
+        String system = promptText(com.smartscript.platform.content.service.AiPrompts.CHAPTER_DRAFT,
+                java.util.Map.of());
         AiCallResult result = ai.structuredStream(system, context.toString(), request.model(), request.skillId(), delta);
         ObjectNode output = BlueprintService.modelObject(result);
         String title = limit(text(output.path("title")), 100);
@@ -185,9 +185,8 @@ public class ChapterDraftService
         context.put("instruction", request.instruction());
         context.put("chapterSummary", chapter.getSummary());
         context.put("chapterContent", limit(value(chapter.getContent()), 30000));
-        String system = "只从本章已有概要和正文整理人物、物品、关系及 aiSummary（最多 500 字）。"
-                + "已在名单中的条目使用原 key。正文明确出现但名单缺失的条目填写原文名字，key 留空，关系两端可用名字。"
-                + "不要续写或补写出处。输出 {cast,items,edges,aiSummary}。" + META_SCHEMA;
+        String system = promptText(com.smartscript.platform.content.service.AiPrompts.CHAPTER_META,
+                java.util.Map.of());
         AiCallResult result = ai.structuredStream(system, context.toString(), request.model(), request.skillId(), ignored -> { });
         ObjectNode output = BlueprintService.modelObject(result);
         String evidence = value(chapter.getSummary()) + "\n" + text(context.path("chapterContent"));
@@ -198,6 +197,14 @@ public class ChapterDraftService
             record(userId, work, META_TYPE, context, meta, result);
             return asMap(meta);
         });
+    }
+
+    /** 库内可编辑提示词优先，缺配置时回落内置默认。 */
+    private String promptText(String key, Map<String, String> vars)
+    {
+        return promptService == null
+                ? com.smartscript.platform.content.service.AiPrompts.renderDefault(key, vars)
+                : promptService.render(key, vars);
     }
 
     private Long record(Long userId, SysWork work, String type, ObjectNode context, ObjectNode output, AiCallResult result)
