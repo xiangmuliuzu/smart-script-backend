@@ -31,6 +31,7 @@
         <result property="remark"        column="remark" />
         <result property="workTitle"     column="work_title" />
         <result property="workCover"     column="work_cover" />
+        <result property="workLastEditedAt" column="work_last_edited_at" />
         <result property="buyerName"     column="buyer_name" />
         <result property="sellerName"    column="seller_name" />
     </resultMap>
@@ -43,6 +44,7 @@
                o.created_at, o.updated_at, o.create_by, o.create_time, o.remark,
                w.title as work_title,
                w.cover as work_cover,
+               <include refid="com.smartscript.platform.content.mapper.SysContentWorkMapper.workLastEditedAt"/> as work_last_edited_at,
                ub.nick_name as buyer_name,
                us.nick_name as seller_name
         from sys_order o
@@ -63,7 +65,7 @@
                      OR us.nick_name like concat('%', #{keyword}, '%'))
             </if>
         </where>
-        order by o.created_at desc
+        order by o.created_at desc, o.order_id desc
     </select>
 
     <select id="selectOrderById" parameterType="Long" resultMap="SysOrderResult">

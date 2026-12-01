@@ -55,6 +55,13 @@ public class AppAuthAuthenticationFilter extends OncePerRequestFilter
             "/auth/password/reset",
             "/auth/register",
             "/auth/agreements",
+            // App 版本检查：冷启动登录前就要拿到版本信息，匿名可达。
+            "/app/version",
+            // 扫码登录：PC 登录页出码与轮询在拿到任何身份之前发生，必须匿名可达；
+            // 扫码 / 确认 / 取消不在此列，仍按需要 App 身份处理。
+            "/auth/qr/create",
+            "/auth/qr/poll",
+            "/auth/qr/abort",
             "/pc-auth/login",
             // 运维端忘记密码：两个 POST 匿名可达，前缀匹配同时覆盖 sms/send 与 password/reset。
             "/pc-auth/admin",
@@ -88,6 +95,9 @@ public class AppAuthAuthenticationFilter extends OncePerRequestFilter
             "/content/drama-feed",
             "/content/external-dramas",
             "/content/episodes",
+            // 预置动漫头像：读者详情直接引用图片地址，游客必须可读；
+            // 与 AppAuthSecurityConfig 的 GET permitAll 规则成对登记。
+            "/content/avatar-presets",
             // 任务广场游客可逛：整段前缀登记为「可匿名但可带身份」，与 /content/episodes 同一取向——
             // 未在 permitAll 中登记的子路径（发布、接单、延时、源剧本、我的任务等）仍由授权层按
             // authenticated 拒绝并走 AppAuthEntryPoint 返回 401，不会因这里放宽而泄露数据。

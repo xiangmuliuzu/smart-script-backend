@@ -19,11 +19,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		insert into sys_ai_write_record
 			(user_id, work_id, title, write_type, pov, language_style, pace,
 			 input_prompt, output_content, word_count, ai_model, tokens_used, status,
-			 created_at, create_time)
+			 created_at, create_time, remark)
 		values
 			(#{userId}, #{workId}, #{title}, #{writeType}, #{pov}, #{languageStyle}, #{pace},
 			 #{inputPrompt}, #{outputContent}, #{wordCount}, #{aiModel}, #{tokensUsed}, #{status},
-			 now(), now())
+			 now(), now(), #{remark})
 	</insert>
 
 	<resultMap type="com.smartscript.platform.content.dto.AppAiWriteRecordItem" id="AppAiWriteRecordItemResult">
@@ -44,6 +44,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		       word_count, ai_model, tokens_used, status, created_at
 		from sys_ai_write_record
 		where user_id = #{userId}
+		  and not (write_type = 'blueprint' and status in ('generating', 'failed'))
 		order by created_at desc, record_id desc
 	</select>
 
@@ -51,10 +52,94 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 	<delete id="deleteWriteRecords">
 		delete from sys_ai_write_record
 		where user_id = #{userId}
+		  and not (write_type = 'blueprint' and status in ('generating', 'failed'))
 		  and record_id in
 		<foreach collection="recordIds" item="recordId" open="(" separator="," close=")">
 			#{recordId}
 		</foreach>
 	</delete>
+
+	<select id="selectBlueprint" resultType="com.smartscript.platform.content.mapper.AppAiWriteRecordMapper$BlueprintRecord">
+		select record_id, work_id, input_prompt, output_content, status,
+		       date_format(coalesce(update_time, created_at), '%Y-%m-%d %H:%i:%s') as updated_at
+		from sys_ai_write_record
+		where user_id = #{userId} and record_id = #{recordId} and write_type = 'blueprint'
+		  and status in ('draft', 'confirmed')
+		<if test="lock">for update</if>
+	</select>
+
+	<!-- 生成中的记录长时间没有阶段更新时可重试，旧尝试通过 remark 校验失去写入权。 -->
+	<sql id="blueprintJobStale">
+		coalesce(update_time, created_at) &lt; date_sub(now(), interval 30 minute)
+	</sql>
+
+	<sql id="blueprintJobStatus">
+		case when status = 'generating' and <include refid="blueprintJobStale"/>
+		     then 'failed' else status end as status,
+		date_format(coalesce(update_time, created_at), '%Y-%m-%d %H:%i:%s') as updated_at
+	</sql>
+
+	<select id="selectBlueprintJobs" resultType="com.smartscript.platform.content.mapper.AppAiWriteRecordMapper$BlueprintRecord">
+		select record_id, work_id, input_prompt,
+		       case when status in ('generating', 'failed') then output_content else '{}' end as output_content,
+		       <include refid="blueprintJobStatus"/>
+		from sys_ai_write_record
+		where user_id = #{userId} and write_type = 'blueprint' and remark like 'blueprint-generation:%'
+		  and status in ('generating', 'failed', 'draft')
+		order by coalesce(update_time, created_at) desc, record_id desc
+	</select>
+
+	<select id="selectBlueprintJob" resultType="com.smartscript.platform.content.mapper.AppAiWriteRecordMapper$BlueprintRecord">
+		select record_id, work_id, input_prompt, output_content, <include refid="blueprintJobStatus"/>
+		from sys_ai_write_record
+		where user_id = #{userId} and record_id = #{recordId} and write_type = 'blueprint'
+		  and (remark like 'blueprint-generation:%' or status = 'confirmed')
+	</select>
+
+	<update id="retryBlueprintJob">
+		update sys_ai_write_record
+		set status = 'generating', remark = #{attempt}, title = #{title}, input_prompt = #{input},
+		    output_content = '{}', word_count = 0, ai_model = '', tokens_used = 0, update_time = now()
+		where user_id = #{userId} and record_id = #{recordId} and write_type = 'blueprint'
+		  and remark like 'blueprint-generation:%'
+		  and (status = 'failed' or (status = 'generating' and <include refid="blueprintJobStale"/>))
+	</update>
+
+	<update id="updateBlueprintJob">
+		update sys_ai_write_record
+		set status = #{status}, output_content = #{output},
+		    word_count = case when #{status} = 'draft' then char_length(#{output}) else 0 end,
+		    ai_model = coalesce(#{model}, ai_model), tokens_used = #{tokens}, update_time = now()
+		where user_id = #{userId} and record_id = #{recordId} and write_type = 'blueprint'
+		  and status = 'generating' and remark = #{attempt} and not (<include refid="blueprintJobStale"/>)
+	</update>
+
+	<select id="selectConfirmedBlueprint" resultType="String">
+		select output_content from sys_ai_write_record
+		where user_id = #{userId} and work_id = #{workId} and write_type = 'blueprint' and status = 'confirmed'
+		order by record_id desc limit 1
+	</select>
+
+	<select id="selectBlueprintByWork" resultType="com.smartscript.platform.content.mapper.AppAiWriteRecordMapper$BlueprintRecord">
+		select record_id, work_id, input_prompt, output_content, status,
+		       date_format(coalesce(update_time, created_at), '%Y-%m-%d %H:%i:%s') as updated_at
+		from sys_ai_write_record
+		where user_id = #{userId} and work_id = #{workId} and write_type = 'blueprint' and status = 'confirmed'
+		order by record_id desc limit 1
+	</select>
+
+	<update id="updateBlueprint">
+		update sys_ai_write_record
+		set title = #{title}, input_prompt = #{input}, output_content = #{output}, word_count = char_length(#{output}),
+		    ai_model = #{model}, tokens_used = tokens_used + #{tokens}, update_time = now()
+		where user_id = #{userId} and record_id = #{recordId} and write_type = 'blueprint'
+	</update>
+
+	<update id="confirmBlueprint">
+		update sys_ai_write_record
+		set status = 'confirmed', work_id = #{workId}, remark = json_object('confirmedWorkId', #{workId}),
+		    output_content = #{output}, word_count = char_length(#{output}), update_time = now()
+		where user_id = #{userId} and record_id = #{recordId} and write_type = 'blueprint' and status = 'draft'
+	</update>
 
 </mapper>

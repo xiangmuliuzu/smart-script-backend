@@ -36,9 +36,12 @@ import com.smartscript.platform.content.exception.AiServiceUnavailableException;
 import com.smartscript.platform.content.domain.AiChannel;
 import com.smartscript.platform.content.domain.SysWorkLedger;
 import com.smartscript.platform.content.service.AiCallResult;
+import com.smartscript.platform.content.service.AiPromptService;
+import com.smartscript.platform.content.service.AiPrompts;
 import com.smartscript.platform.content.service.AiServiceClient;
 import com.smartscript.platform.content.service.ChapterSummarySupport;
 import com.smartscript.platform.content.service.ChapterReviewSupport;
+import com.smartscript.platform.content.service.WorkStateBoardSupport;
 import com.smartscript.platform.content.service.IAiChannelService;
 import com.smartscript.platform.content.service.IAiWriteService;
 import com.smartscript.platform.identity.IdentityProvider;
@@ -157,11 +160,18 @@ public class AiWriteServiceImpl implements IAiWriteService
     @Autowired
     private com.smartscript.platform.content.service.IAppWorkLedgerService workLedgerService;
 
+    @Autowired
+    private com.smartscript.platform.content.service.IWorkTimelineService workTimelineService;
+
     @Autowired(required = false)
     private com.smartscript.platform.review.service.RiskCheckService riskCheckService;
 
+    /** 提示词配置（管理端可编辑；缺失时回落内置默认）。 */
+    @Autowired(required = false)
+    private AiPromptService promptService;
+
     /** 内容风控（测试无 Bean 时跳过，生产必注入） */
-    private void checkContent(Long userId, String text)
+    void checkContent(Long userId, String text)
     {
         if (riskCheckService != null && text != null && !text.isBlank())
         {
@@ -225,6 +235,7 @@ public class AiWriteServiceImpl implements IAiWriteService
         int safePageSize = pageSize < 1 ? DEFAULT_PAGE_SIZE : Math.min(pageSize, PAGE_SIZE_MAX);
         Long userId = identityProvider.currentUserId();
         PageHelper.startPage(safePageNum, safePageSize);
+        // 按原始 writeType 返回，包含仍处于 draft 状态的 Blueprint 会话。
         List<AppAiWriteRecordItem> rows = writeRecordMapper.selectWriteRecordsByUser(userId);
         long total = new PageInfo<>(rows).getTotal();
         return AppPageResult.of(total, rows);
@@ -406,9 +417,27 @@ public class AiWriteServiceImpl implements IAiWriteService
                 resolveModel(r), r.getTotalTokens());
         consumePoints(identityProvider.currentUserId(), "outline", recordId, r.getTotalTokens());
         AppAiOutlineResult result = new AppAiOutlineResult(outline, requestNo,
-                Math.max(1, r.getTotalTokens()), false);
+                Math.max(1, r.getTotalTokens()), r.isTruncated());
         result.setContent(r.getContent());
         return result;
+    }
+
+    /**
+     * 起稿后一键生成整季：直接用已确认的作品资料（五段设定文本）生成分集事件卡。
+     *
+     * 与大纲流式的区别：不再重写五段设定，所以人物名、关系、道具口径与资料确认页完全一致。
+     * 只负责按渠道/模型路由调用，积分与记录由调用方（BatchKickoffService）统一处理。
+     */
+    public AiCallResult episodeCards(String settingText, String genre, int count, String model,
+            java.util.function.Consumer<String> onDelta)
+    {
+        AiChannel channel = resolveChannel(model);
+        String style = "共 " + count + " 集";
+        return (channel == null)
+                ? aiServiceClient.episodeCardsFromSetting("", genre, style, settingText, null, null, onDelta,
+                        null, null, null)
+                : aiServiceClient.episodeCardsFromSetting("", genre, style, settingText, null, null, onDelta,
+                        channel.getBaseUrl(), channel.getApiKey(), channelModel(channel, model));
     }
 
     /** 把 AI 流式返回的完整大纲文本解析为 JsonNode（与同步路径共用 parseJson 语义）。 */
@@ -491,7 +520,8 @@ public class AiWriteServiceImpl implements IAiWriteService
                 CAPABILITY_OUTLINE, buildOutlineInputText(request), outlineToText(outline),
                 resolveModel(r), r.getTotalTokens());
         consumePoints(identityProvider.currentUserId(), "outline", recordId, r.getTotalTokens());
-        return new AppAiOutlineResult(outline, requestNo, Math.max(1, r.getTotalTokens()), false);
+        return new AppAiOutlineResult(outline, requestNo, Math.max(1, r.getTotalTokens()),
+                r.isTruncated());
     }
 
     private static void requireContinuationContext(String prompt)
@@ -508,7 +538,7 @@ public class AiWriteServiceImpl implements IAiWriteService
      * 无账户或不足 1 积分即抛 {@link AiQuotaInsufficientException}（消息为积分文案），由控制器转 400。
      * 本方法只校验；实际扣减在 AI 调用成功后由 {@link #consumePoints} 完成。
      */
-    private void checkPoints(Long userId)
+    void checkPoints(Long userId)
     {
         Integer balance;
         try
@@ -539,16 +569,31 @@ public class AiWriteServiceImpl implements IAiWriteService
      */
     private void consumePoints(Long userId, String capability, Long businessId, int totalTokens)
     {
+        consumePoints(userId, capability, businessId, totalTokens, false);
+    }
+
+    /** 新结构化接口在事务内扣费，扣减或写流水失败时回滚业务记录。 */
+    int consumeStructuredPoints(Long userId, String capability, Long recordId, int totalTokens)
+    {
+        return consumePoints(userId, capability, recordId, totalTokens, true);
+    }
+
+    private int consumePoints(Long userId, String capability, Long businessId, int totalTokens, boolean atomic)
+    {
         int tokenPerPoint = readTokenPerPoint();
         int points = totalTokens <= 0 ? MIN_POINTS_COST
-                : Math.max(MIN_POINTS_COST, (totalTokens + tokenPerPoint - 1) / tokenPerPoint);
+                : 1 + (totalTokens - 1) / tokenPerPoint;
         int rows = jdbcTemplate.update(
                 "UPDATE sys_points_account SET balance = balance - ?, last_update_date = NOW() "
                         + "WHERE user_id = ? AND balance >= ?",
                 points, userId, points);
         if (rows == 0)
         {
-            return; // checkPoints 已前置拦截，此处并发兜底
+            if (atomic)
+            {
+                throw new AiQuotaInsufficientException("积分不足，本次生成需要 " + points + " 积分");
+            }
+            return 0; // 既有接口的并发兜底
         }
         Integer after;
         try
@@ -564,18 +609,27 @@ public class AiWriteServiceImpl implements IAiWriteService
         int before = (after == null ? points : after) + points;
         try
         {
-            jdbcTemplate.update(
+            int inserted = jdbcTemplate.update(
                     "INSERT INTO sys_points_record (user_id, change_type, points, balance_after, "
                             + "source, related_id, remark, created_at) "
                             + "VALUES (?, 'SPEND', ?, ?, 'AI', ?, ?, NOW())",
                     userId, points, after == null ? before : after, businessId,
                     "AI创作消耗(" + capability + "): " + totalTokens + " token = " + points + " 积分");
+            if (atomic && inserted != 1)
+            {
+                throw new IllegalStateException("写入 AI 积分流水失败");
+            }
         }
         catch (Exception e)
         {
+            if (atomic)
+            {
+                throw e;
+            }
             // 流水失败不回滚积分（主业务已完成）；日志留痕便于对账
             log.error("写积分流水失败 userId={} businessId={}: {}", userId, businessId, e.getMessage());
         }
+        return points;
     }
 
     /** 读取「1 积分 = N token」配置（sys_config key=ai.token.per.point）；缺失/非法回退默认 1000。 */
@@ -608,20 +662,34 @@ public class AiWriteServiceImpl implements IAiWriteService
      */
     private Long saveRecord(Long userId, Long workId, String writeType, String inputPrompt, String outputContent, String model, int tokens)
     {
+        return saveRecord(userId, workId, writeType, truncate(inputPrompt, TITLE_MAX_LENGTH),
+                truncate(inputPrompt, PROMPT_MAX_LENGTH), outputContent, model, tokens, STATUS_SUCCESS);
+    }
+
+    Long saveRecord(Long userId, Long workId, String writeType, String title, String inputPrompt,
+            String outputContent, String model, int tokens, String status)
+    {
+        return saveRecord(userId, workId, writeType, title, inputPrompt, outputContent, model, tokens, status, null);
+    }
+
+    Long saveRecord(Long userId, Long workId, String writeType, String title, String inputPrompt,
+            String outputContent, String model, int tokens, String status, String remark)
+    {
         AppAiWriteRecordInsert row = new AppAiWriteRecordInsert();
         row.setUserId(userId);
         row.setWorkId(workId);
-        row.setTitle(truncate(inputPrompt, TITLE_MAX_LENGTH));
+        row.setTitle(title == null ? BLANK : title);
         row.setWriteType(writeType);
         row.setPov(BLANK);
         row.setLanguageStyle(BLANK);
         row.setPace(BLANK);
-        row.setInputPrompt(inputPrompt == null ? BLANK : truncate(inputPrompt, PROMPT_MAX_LENGTH));
+        row.setInputPrompt(inputPrompt == null ? BLANK : inputPrompt);
         row.setOutputContent(outputContent == null ? BLANK : outputContent);
         row.setWordCount(outputContent == null ? 0 : outputContent.length());
         row.setAiModel(model);
         row.setTokensUsed(tokens);
-        row.setStatus(STATUS_SUCCESS);
+        row.setStatus(status);
+        row.setRemark(remark);
         writeRecordMapper.insertWriteRecord(row);
         return row.getRecordId();
     }
@@ -629,17 +697,27 @@ public class AiWriteServiceImpl implements IAiWriteService
     /** 写作类型：入参为空回退默认 write */
     private String resolveWriteType(String type)
     {
-        return type == null || type.isBlank() ? WRITE_TYPE_DEFAULT : type;
+        return type == null || type.isBlank() || BlueprintService.TYPE.equalsIgnoreCase(type.trim())
+                ? WRITE_TYPE_DEFAULT : type;
     }
 
     /** 模型名：优先 AI 返回，其次配置，最后兜底 */
-    private String resolveModel(AiCallResult r)
+    String resolveModel(AiCallResult r)
     {
         if (r.getModel() != null && !r.getModel().isBlank())
         {
             return r.getModel();
         }
         return aiModel == null || aiModel.isBlank() ? DEFAULT_MODEL : aiModel;
+    }
+
+    AiCallResult structuredStream(String system, String input, String model, Long skillId,
+            java.util.function.Consumer<String> onDelta)
+    {
+        AiChannel channel = resolveChannel(model);
+        return aiServiceClient.structuredStream(system, input, resolveSkillContent(skillId), onDelta,
+                channel == null ? null : channel.getBaseUrl(), channel == null ? null : channel.getApiKey(),
+                channelModel(channel, model));
     }
 
     /** 服务提供方：配置为空时兜底 */
@@ -950,12 +1028,32 @@ public class AiWriteServiceImpl implements IAiWriteService
         {
             workLedgerService.saveLedger(workId, ledger);
         }
+        // 时间线：同一次摘要调用产出的事件，按集追加；整集重写时重建该集事件
+        Integer chapterNoValue = null;
+        try
+        {
+            chapterNoValue = Integer.valueOf(chapterNo);
+        }
+        catch (NumberFormatException ignored)
+        {
+            // chapter_no 非数字时跳过事件落库，摘要与台账照常
+        }
+        java.util.List<com.smartscript.platform.content.domain.SysWorkTimelineEvent> events =
+                com.smartscript.platform.content.service.WorkTimelineSupport.parseEvents(root);
+        java.util.List<String> closes =
+                com.smartscript.platform.content.service.WorkTimelineSupport.parseCloses(root);
+        if (chapterNoValue != null)
+        {
+            workTimelineService.saveEpisodeEvents(workId, chapterNoValue, events, closes);
+        }
         Long recordId = saveRecord(userId, workId, CAPABILITY_CHAPTER_SUMMARY,
                 displayTitle, summary, resolveModel(r), r.getTotalTokens());
         consumePoints(userId, CAPABILITY_CHAPTER_SUMMARY, recordId, r.getTotalTokens());
         Map<String, Object> result = new java.util.LinkedHashMap<>();
         result.put("summary", summary);
         result.put("ledgerUpdated", ledgerUpdated);
+        result.put("events", events.size());
+        result.put("closes", closes.size());
         result.put("recordId", recordId);
         result.put("tokens", Math.max(1, r.getTotalTokens()));
         return result;
@@ -1032,10 +1130,24 @@ public class AiWriteServiceImpl implements IAiWriteService
         }
         String ledgerText = buildLedgerContext(userId, workId);
         String settingText = buildSettingContext(userId, workId);
+        // 状态板是连续性的第一判据：只带「上一集结束时已经成立」的所在/持有/认知/约定。
+        String stateBoard = BLANK;
+        try
+        {
+            SysWorkLedger board = workLedgerService.getLedger(workId);
+            if (board != null && board.getStateBoard() != null)
+            {
+                stateBoard = board.getStateBoard();
+            }
+        }
+        catch (Exception e)
+        {
+            log.debug("读取状态板失败 workId={}：{}", workId, e.getMessage());
+        }
         AiChannel channel = resolveChannel(model);
-        String system = ChapterReviewSupport.reviewSystemPrompt();
+        String system = promptText(AiPrompts.REVIEW, java.util.Map.of());
         String user = ChapterReviewSupport.reviewUserPrompt(displayTitle, prevSummary, settingText, ledgerText,
-                ChapterSummarySupport.clipBody(body, ChapterSummarySupport.BODY_CLIP));
+                stateBoard, ChapterSummarySupport.clipBody(body, ChapterSummarySupport.BODY_CLIP));
         AiCallResult r = (channel == null)
                 ? aiServiceClient.chatText(system, user)
                 : aiServiceClient.chatText(system, user, channel.getBaseUrl(), channel.getApiKey(), channelModel(channel, model));
@@ -1065,6 +1177,8 @@ public class AiWriteServiceImpl implements IAiWriteService
         result.put("issues", issues);
         result.put("recordId", recordId);
         result.put("tokens", Math.max(1, r.getTotalTokens()));
+        // 本集结束时的状态增量：调用方（队列）据此增量更新状态板，供下一集注入。
+        result.put("stateDelta", WorkStateBoardSupport.deltaText(root));
         return result;
     }
 
@@ -1109,7 +1223,12 @@ public class AiWriteServiceImpl implements IAiWriteService
         {
             throw new IllegalArgumentException("本卷还没有可用的章节摘要，先逐集生成摘要再建卷快照");
         }
-        String system = ChapterReviewSupport.snapshotSystemPrompt(volume, start, end);
+        java.util.Map<String, String> snapshotVars = new java.util.HashMap<>();
+        snapshotVars.put("volumeNo", String.valueOf(volume));
+        snapshotVars.put("start", String.valueOf(start));
+        snapshotVars.put("end", String.valueOf(end));
+        snapshotVars.put("maxChars", String.valueOf(ChapterReviewSupport.SNAPSHOT_MAX));
+        String system = promptText(AiPrompts.REVIEW_SNAPSHOT, snapshotVars);
         String user = ChapterReviewSupport.snapshotUserPrompt(ledgerText, summaries.toString());
         checkContent(userId, summaries.toString());
         AiChannel channel = resolveChannel(model);
@@ -1229,37 +1348,21 @@ public class AiWriteServiceImpl implements IAiWriteService
         }
     }
 
-    /** 摘要/台账抽取的系统提示（固定输出 JSON，禁止改写正文）。 */
-    private static String buildSummarySystemPrompt()
+    /** 摘要/台账抽取的系统提示（固定输出 JSON，禁止改写正文）。管理端可改措辞，占位符不能删。 */
+    private String buildSummarySystemPrompt()
     {
-        return "你是剧本统筹，负责把一集正文整理成「本章摘要」和「创作台账更新」，供下一集续写参考。\n"
-                + "要求：\n"
-                + "1. 只依据给出的正文与既有台账，不编造未出现的人物、设定或情节。\n"
-                + "2. summary：本集摘要，120~200 字，写清本集发生的事件、冲突推进、人物状态变化与结尾钩子；不写评价或推荐语。\n"
-                + "3. ledger：只写本集新增或需要修改的条目，不要复述既有台账原文；"
-                + "但 props 例外——每次都要输出完整道具档案。"
-                + "每类给出若干行短句，一行一条（全书主线、人物身份状态、关系变化、伏笔、"
-                + "本集的时间地点、关键道具去向、重要道具档案、写法基线、新出现的悬念）。本集没有涉及的类别填空字符串 \"\"。\n"
-                + "    台账是全书唯一事实源：正文与台账冲突时以台账为准，不得顺着正文改数字。\n"
-                + "    九个键的含义：\n"
-                + "    storySummary 故事简介：主线推进到哪一步；\n"
-                + "    characters 人物卡：出场人物的身份、性格、当前状态；\n"
-                + "    relations 关系状态：人物关系及其变化；\n"
-                + "    foreshadow 伏笔：埋在哪一集、计划或是否回收；\n"
-                + "    timeline 时间线：按集记录时间与地点；\n"
-                + "    items 物品位置：本集关键道具在谁手里、在哪（逐集流水）；件数不写在这里，也不得改动件数，件数以 props 为准；\n"
-                + "    props 重要道具档案：一行一件，格式「名称｜件数｜当前持有人｜状态（在手/已交付/已损毁/下落不明）｜外观或特殊能力」；"
-                + "每次输出完整档案（含本集没变化的道具），同名道具只保留一行；件数只能沿用旧值，"
-                + "正文没有明确写增减时不得改数字；已交付过的道具状态保持「已交付给某某」，"
-                + "不得无过渡地退回「在手」，除非正文明确写被退回；\n"
-                + "    styleGuide 写法基线：叙述人称、每集字数区间、对白与叙述比例、标点与段落规则、禁用写法（括注体/心理独白/场景头/镜头术语等）；"
-                + "首次生成时从正文提取并固定，之后只在正文确实改了写法时才更新，与基线一致就填空串；\n"
-                + "    threads 未解线索：尚未解释的悬念、约定与期限，一行一条，格式「悬念或约定｜涉及人｜计划兑现点（写“第N集”，实在未定写“未定”）｜状态（未结/已结）」；"
-                + "本集出现但还没兑现的承诺、约期、期限必须写进来并标好兑现点，已经兑现的标「已结」；"
-                + "兑现点不是本集、也不用在本集解决的长线悬念必须保留，不得为了收线提前解决。\n"
-                + "4. summary 必须放在 JSON 最前面、写完整；严格输出一个 JSON 对象，结构如下（值替换为实际内容）：\n"
-                + ChapterSummarySupport.emptyLedgerJson() + "\n"
-                + "不要 Markdown 代码块，不要任何解释文字。";
+        Map<String, String> vars = new java.util.HashMap<>();
+        vars.put("timelineSchema", promptText(AiPrompts.SUMMARY_TIMELINE, java.util.Map.of()));
+        vars.put("emptyLedger", ChapterSummarySupport.emptyLedgerJson());
+        return promptText(AiPrompts.SUMMARY, vars);
+    }
+
+    /** 库内可编辑提示词优先，缺配置时回落内置默认（AiPromptService 不存在也不影响调用）。 */
+    private String promptText(String key, Map<String, String> vars)
+    {
+        return promptService == null
+                ? AiPrompts.renderDefault(key, vars)
+                : promptService.render(key, vars);
     }
 
     private String resolveSkillContent(Long skillId)
@@ -1388,12 +1491,12 @@ public class AiWriteServiceImpl implements IAiWriteService
         AiChannel channel = resolveChannel(request.getModel());
         String model = resolveStoryboardModel(request.getModel(), channel);
         AiCallResult r = aiServiceClient.storyboard(request.getScript(), request.getStyle(),
-                resolveSkillContent(request.getSkillId()),
+                resolveSkillContent(request.getSkillId()), request.getChapterTitle(),
                 channel == null ? null : channel.getBaseUrl(),
                 channel == null ? null : channel.getApiKey(),
                 model);
         Date finishedAt = new Date();
-        String content = r.getContent();
+        String content = normalizeStoryboardHeading(r.getContent(), request.getChapterTitle());
         String requestNo = generateRequestNo();
         aiRequestMapper.insertAiRequest(requestNo, identityProvider.currentUserId(), request.getWorkId(),
                 CAPABILITY_STORYBOARD, Math.max(1, r.getTotalTokens()), STATUS_SUCCESS, resolveProvider(),
@@ -1416,12 +1519,12 @@ public class AiWriteServiceImpl implements IAiWriteService
         AiChannel channel = resolveChannel(request.getModel());
         String model = resolveStoryboardModel(request.getModel(), channel);
         AiCallResult r = aiServiceClient.storyboardStream(request.getScript(), request.getStyle(),
-                resolveSkillContent(request.getSkillId()), onDelta,
+                resolveSkillContent(request.getSkillId()), request.getChapterTitle(), onDelta,
                 channel == null ? null : channel.getBaseUrl(),
                 channel == null ? null : channel.getApiKey(),
                 model);
         Date finishedAt = new Date();
-        String content = r.getContent();
+        String content = normalizeStoryboardHeading(r.getContent(), request.getChapterTitle());
         String requestNo = generateRequestNo();
         aiRequestMapper.insertAiRequest(requestNo, identityProvider.currentUserId(), request.getWorkId(),
                 CAPABILITY_STORYBOARD, Math.max(1, r.getTotalTokens()), STATUS_SUCCESS, resolveProvider(),
@@ -1438,13 +1541,69 @@ public class AiWriteServiceImpl implements IAiWriteService
     {
         return "scriptLen=" + (request.getScript() == null ? 0 : request.getScript().length())
                 + ";style=" + safe(request.getStyle())
-                + ";skillId=" + (request.getSkillId() == null ? "" : request.getSkillId());
+                + ";skillId=" + (request.getSkillId() == null ? "" : request.getSkillId())
+                + ";chapter=" + safe(request.getChapterTitle());
     }
 
     /** 分镜输入的展示文本（落 sys_ai_write_record.input_prompt，用户可见） */
     private static String buildStoryboardInputText(AppAiStoryboardRequest request)
     {
         String styleLine = safe(request.getStyle()).isEmpty() ? "" : "\n风格：" + request.getStyle();
-        return "剧本文本：" + safe(request.getScript()) + styleLine;
+        String chapterLine = safe(request.getChapterTitle()).isEmpty() ? "" : "\n关联章节：" + request.getChapterTitle();
+        return "剧本文本：" + safe(request.getScript()) + styleLine + chapterLine;
+    }
+
+    /**
+     * 分镜标题归一化：模型没有集号上下文时会自拟「第一集《偷账》」，这里以用户所选章节标题为准，
+     * 把开头标题行、二级集标题与「集数：本集为第N集」统一改成本集的集号与集名，保证目录与内容一一对应。
+     * 未传 chapterTitle 时原样返回（App 端老版本不传，行为不变）。
+     */
+    static String normalizeStoryboardHeading(String content, String chapterTitle)
+    {
+        if (content == null || content.isBlank() || chapterTitle == null || chapterTitle.isBlank())
+        {
+            return content;
+        }
+        String title = chapterTitle.trim();
+        String[] lines = content.split("\r?\n", -1);
+        // 1) 第一处非空行若是标题样式（# 开头 / 含「分镜脚本」/「第N集」短标题），统一成本集标题；
+        //    若不是标题样式（模型直接从「场次一」写起），在开头补一行本集标题，保证分镜与所选章节一一对应。
+        boolean headingFound = false;
+        for (int i = 0; i < lines.length && i < 8; i++)
+        {
+            String t = lines[i].trim();
+            if (t.isEmpty())
+            {
+                continue;
+            }
+            boolean headingLike = t.startsWith("#") || t.contains("分镜脚本")
+                    || (t.contains("第") && t.contains("集") && t.length() <= 40);
+            if (headingLike)
+            {
+                lines[i] = "# 分镜脚本 · " + title;
+                headingFound = true;
+            }
+            break;
+        }
+        // 2) 其余「## 第N集 · xxx」二级集标题也改成本集
+        boolean subFixed = false;
+        for (int i = 0; i < lines.length; i++)
+        {
+            String t = lines[i];
+            if (!subFixed && t.matches("^\\s*#{2,6}\\s*第\\s*[0-9一二三四五六七八九十百]+\\s*集[\\s\\S]*$"))
+            {
+                lines[i] = "## " + title;
+                subFixed = true;
+            }
+        }
+        String joined = String.join("\n", lines);
+        // 3) 元信息里的集数声明（部分 skill 会写「集数：本集为第1集」）
+        joined = joined.replaceAll("集数：本集为第\\s*[0-9一二三四五六七八九十百]+\\s*集", "集数：本集为" + title);
+        // 4) 全篇既无归一化标题、也没有本集标题字样时，在最前面补标题行（模型漏写标题的兜底）
+        if (!headingFound && !joined.contains(title))
+        {
+            joined = "# 分镜脚本 · " + title + "\n\n" + joined;
+        }
+        return joined;
     }
 }

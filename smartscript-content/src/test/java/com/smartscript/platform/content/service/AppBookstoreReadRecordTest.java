@@ -59,6 +59,7 @@ class AppBookstoreReadRecordTest
         authorizationMapper = mock(AppWorkAuthorizationMapper.class);
         readRecordMapper = mock(AppReadRecordMapper.class);
         identityProvider = mock(IdentityProvider.class);
+        IAppWorkCharacterService characterService = mock(IAppWorkCharacterService.class);
         service = new AppBookstoreServiceImpl();
         ReflectionTestUtils.setField(service, "chapterMapper", chapterMapper);
         ReflectionTestUtils.setField(service, "workMapper", workMapper);
@@ -66,10 +67,12 @@ class AppBookstoreReadRecordTest
         ReflectionTestUtils.setField(service, "authorizationMapper", authorizationMapper);
         ReflectionTestUtils.setField(service, "readRecordMapper", readRecordMapper);
         ReflectionTestUtils.setField(service, "identityProvider", identityProvider);
+        ReflectionTestUtils.setField(service, "characterService", characterService);
         // 标签回填为批量查询，未命中时返回空集合
         when(tagMapper.selectWorkTagRows(any())).thenReturn(List.of());
         // 作品侧固定：可见作品、无免费章节汇总
         when(workMapper.selectAppWorkById(WORK_ID)).thenReturn(visibleWork());
+        when(characterService.listForReader(WORK_ID)).thenReturn(List.of());
         when(chapterMapper.countFreeChapters(WORK_ID)).thenReturn(0);
     }
 

@@ -37,6 +37,8 @@ public class SysInquiry extends BaseEntity
     private String workTitle;
     /** Transient: work cover joined from sys_work */
     private String workCover;
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    private Date workLastEditedAt;
     /** Transient: buyer name */
     private String buyerName;
     /** Transient: seller name */
@@ -72,6 +74,8 @@ public class SysInquiry extends BaseEntity
     public void setWorkTitle(String workTitle) { this.workTitle = workTitle; }
     public String getWorkCover() { return workCover; }
     public void setWorkCover(String workCover) { this.workCover = workCover; }
+    public Date getWorkLastEditedAt() { return workLastEditedAt; }
+    public void setWorkLastEditedAt(Date workLastEditedAt) { this.workLastEditedAt = workLastEditedAt; }
     public String getBuyerName() { return buyerName; }
     public void setBuyerName(String buyerName) { this.buyerName = buyerName; }
     public String getSellerName() { return sellerName; }

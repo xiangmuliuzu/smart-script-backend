@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smartscript.platform.content.mapper.SysAvatarPresetMapper">
+
+	<!--
+	  依据：sql/smartscript_full_init.sql 第 19 部分新建的 sys_avatar_preset。
+	  只下发启用项；图片本体在 classpath 的 avatar-preset 目录，由只读接口输出。
+	-->
+	<resultMap type="SysAvatarPreset" id="SysAvatarPresetResult">
+		<id     property="presetId" column="preset_id" />
+		<result property="code"     column="code"      />
+		<result property="name"     column="name"      />
+		<result property="category" column="category"  />
+		<result property="url"      column="url"       />
+		<result property="sortNo"   column="sort_no"   />
+		<result property="status"   column="status"    />
+	</resultMap>
+
+	<select id="selectEnabled" resultMap="SysAvatarPresetResult">
+		select preset_id, code, name, category, url, sort_no, status
+		from sys_avatar_preset
+		where status = '0'
+		order by sort_no asc, preset_id asc
+	</select>
+
+	<select id="selectEnabledById" parameterType="Long" resultMap="SysAvatarPresetResult">
+		select preset_id, code, name, category, url, sort_no, status
+		from sys_avatar_preset
+		where preset_id = #{presetId} and status = '0'
+	</select>
+
+</mapper>

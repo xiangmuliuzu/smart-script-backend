@@ -5,8 +5,11 @@ import com.smartscript.platform.review.domain.AiReviewRule;
 import com.smartscript.platform.review.domain.ReviewRecord;
 import com.smartscript.platform.review.mapper.AiReviewRuleMapper;
 import com.smartscript.platform.review.mapper.ReviewRecordMapper;
+import com.smartscript.platform.review.mapper.ReviewWorkContentMapper;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -38,6 +41,33 @@ public class AiReviewService {
     @Autowired
     private ReviewRecordMapper reviewRecordMapper;
 
+    @Autowired
+    private ReviewWorkContentMapper reviewWorkContentMapper;
+
+    /** 审核通过通知由用户模块监听事件后写入站内消息；作者主动上架时才发布「作品发布」事件。 */
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
+
+    /** 库内可编辑的审核提示词（缺配置时回落本类常量） */
+    @Autowired(required = false)
+    private ReviewPromptText reviewPromptText;
+
+    /** 审核规则提示的内置默认：{{rules}} 由启用规则拼出 */
+    private static final String DEFAULT_RULES_HEADER =
+            "你是内容安全审核员。请根据以下审核标准对作品内容逐项判定并打分（0-100分，分数越高越安全合规）：\n"
+                    + "{{rules}}";
+
+    /** 审核 JSON 输出约束的内置默认（与后端解析强绑定） */
+    private static final String DEFAULT_JSON_SYSTEM =
+            "你是一名严格的内容安全审核员。请根据用户给出的审核规则，对待审核作品内容逐项判定。"
+                    + "只输出一个JSON对象，不要任何解释、不要markdown代码块包裹，格式严格为："
+                    + "{\"score\":0到100的整数,\"level\":\"low或medium或high\",\"keywords\":[\"命中的违规词或问题点\"],"
+                    + "\"issues\":[{\"reason\":\"问题描述\",\"quote\":\"正文中的原文片段，必须逐字引用待审核内容里的原句\"}]}。"
+                    + "score越高越安全合规：>=85为low（低风险），60-84为medium（中风险），<60为high（高风险）。"
+                    + "每条问题都必须在issues中给出reason（问题点）与quote（正文原文片段，用于给审核员/用户定位具体位置，"
+                    + "若正文确实没有明显字面违规内容则issues为空数组）。"
+                    + "若内容没有问题，keywords为空数组[]、issues为空数组[]、score=100、level=low。";
+
     /** 复用内容创作同一套 DeepSeek 配置；未配置 api-key 时走 Mock 兜底 */
     @Value("${AI_BASE_URL:https://api.deepseek.com}")
     private String aiBaseUrl;
@@ -66,6 +96,7 @@ public class AiReviewService {
      * @param reviewId 审核记录ID
      * @param content  待审核内容（作品简介/章节正文等）
      */
+    @Transactional
     public Map<String, Object> score(Long reviewId, String content) {
         Map<String, Object> result = new HashMap<>();
         if (reviewId == null) {
@@ -133,17 +164,26 @@ public class AiReviewService {
                 nextStatus = "pending";
             }
             upd.setStatus(nextStatus);
+            upd.setExpectedStatus(record.getStatus());
             log.info("AI初审自动流转: reviewId={}, {} -> {}, score={}, level={}, ruleAction={}",
                     reviewId, record.getStatus(), nextStatus, score, riskLevel, ruleAction);
         } else {
             nextStatus = record.getStatus();
             log.info("AI初审完成但状态已非ai_reviewing({})，不自动流转 reviewId={}", record.getStatus(), reviewId);
         }
-        reviewRecordMapper.updateReviewRecord(upd);
-        // AI 高分直接通过 -> 与人工通过一致，作品自动上架
-        if ("approved".equals(nextStatus) && "work".equals(record.getTargetType()) && record.getTargetId() != null) {
-            reviewRecordMapper.markWorkOnShelf(record.getTargetId(), null);
-            log.info("AI高分直通: 作品自动上架 workId={}", record.getTargetId());
+        int changed = reviewRecordMapper.updateReviewRecord(upd);
+        boolean updatedWork = changed > 0 && upd.getStatus() != null
+                && "work".equals(record.getTargetType()) && record.getTargetId() != null;
+        if (updatedWork && "approved".equals(nextStatus)) {
+            reviewWorkContentMapper.applyChapterReviewResult(record.getTargetId(), reviewId, "0");
+        } else if (updatedWork && "rejected".equals(nextStatus)) {
+            reviewWorkContentMapper.applyChapterReviewResult(record.getTargetId(), reviewId, "2");
+        }
+        // AI 高分直接通过只代表审核结果通过，不能自动改变作品上架状态。
+        // 作者仍需在 App/PC 作品详情中主动点击“上架到书城”。
+        if (updatedWork && "approved".equals(nextStatus)) {
+            publishApprovedEvent(record, reviewId);
+            log.info("AI高分直通: 审核通过，等待作者主动上架 workId={}", record.getTargetId());
         }
 
         result.put("code", 200);
@@ -155,6 +195,17 @@ public class AiReviewService {
         result.put("nextStatus", nextStatus);
         result.put("prompt", prompt);
         return result;
+    }
+
+    private void publishApprovedEvent(ReviewRecord record, Long reviewId) {
+        if (eventPublisher == null || record.getUserId() == null) {
+            return;
+        }
+        eventPublisher.publishEvent(new ReviewApprovedEvent(
+                reviewId,
+                record.getTargetId(),
+                record.getUserId(),
+                record.getWorkTitle()));
     }
 
     /**
@@ -312,23 +363,29 @@ public class AiReviewService {
      * 根据启用规则生成审核提示词（词库随规则下发，供AI参考；版权查重等无词库规则依赖AI语义判断）
      */
     public String buildPrompt(List<AiReviewRule> rules) {
-        StringBuilder sb = new StringBuilder("你是内容安全审核员。请根据以下审核标准对作品内容逐项判定并打分（0-100分，分数越高越安全合规）：\n");
+        StringBuilder sb = new StringBuilder();
         if (rules == null || rules.isEmpty()) {
             sb.append("暂无审核规则，请按通用内容安全标准审核。\n");
-            return sb.toString();
-        }
-        for (AiReviewRule rule : rules) {
-            sb.append("- 规则「").append(rule.getRuleName() == null ? "" : rule.getRuleName())
-                    .append("」类型:").append(rule.getRuleType() == null ? "" : rule.getRuleType())
-                    .append(" 阈值:").append(rule.getThreshold() == null ? "" : rule.getThreshold())
-                    .append(" 违规处置:").append(rule.getAction() == null ? "" : rule.getAction());
-            List<String> words = parseRuleWords(rule);
-            if (!words.isEmpty()) {
-                sb.append(" 违禁词词库:").append(String.join("、", words));
+        } else {
+            for (AiReviewRule rule : rules) {
+                sb.append("- 规则「").append(rule.getRuleName() == null ? "" : rule.getRuleName())
+                        .append("」类型:").append(rule.getRuleType() == null ? "" : rule.getRuleType())
+                        .append(" 阈值:").append(rule.getThreshold() == null ? "" : rule.getThreshold())
+                        .append(" 违规处置:").append(rule.getAction() == null ? "" : rule.getAction());
+                List<String> words = parseRuleWords(rule);
+                if (!words.isEmpty()) {
+                    sb.append(" 违禁词词库:").append(String.join("、", words));
+                }
+                sb.append("\n");
             }
-            sb.append("\n");
         }
-        return sb.toString();
+        // 规则内容随本次启用的规则动态拼装，只有提示头允许管理端改写
+        String rulesBlock = sb.toString();
+        Map<String, String> vars = new LinkedHashMap<>();
+        vars.put("rules", rulesBlock);
+        return reviewPromptText == null
+                ? DEFAULT_RULES_HEADER.replace("{{rules}}", rulesBlock)
+                : reviewPromptText.text("ai.review.content", DEFAULT_RULES_HEADER, vars);
     }
 
     /**
@@ -445,14 +502,9 @@ public class AiReviewService {
      */
     @SuppressWarnings("unchecked")
     private Map<String, Object> callExternalAi(String prompt, String content) {
-        String system = "你是一名严格的内容安全审核员。请根据用户给出的审核规则，对待审核作品内容逐项判定。"
-                + "只输出一个JSON对象，不要任何解释、不要markdown代码块包裹，格式严格为："
-                + "{\"score\":0到100的整数,\"level\":\"low或medium或high\",\"keywords\":[\"命中的违规词或问题点\"],"
-                + "\"issues\":[{\"reason\":\"问题描述\",\"quote\":\"正文中的原文片段，必须逐字引用待审核内容里的原句\"}]}。"
-                + "score越高越安全合规：>=85为low（低风险），60-84为medium（中风险），<60为high（高风险）。"
-                + "每条问题都必须在issues中给出reason（问题点）与quote（正文原文片段，用于给审核员/用户定位具体位置，"
-                + "若正文确实没有明显字面违规内容则issues为空数组）。"
-                + "若内容没有问题，keywords为空数组[]、issues为空数组[]、score=100、level=low。";
+        String system = reviewPromptText == null
+                ? DEFAULT_JSON_SYSTEM
+                : reviewPromptText.text("ai.review.content.json", DEFAULT_JSON_SYSTEM, Map.of());
         String user = prompt + "\n\n【待审核内容】\n" + (content == null ? "" : content);
 
         List<Map<String, String>> messages = new ArrayList<>();
