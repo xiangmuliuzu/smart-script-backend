@@ -311,6 +311,23 @@ public class BlueprintService
                 JsonNode value = modelObject(result).path(section);
                 BlueprintStructure.merge(current, section, key, value);
                 generated = new Generated(current, result.getTotalTokens(), ai.resolveModel(result), result.isTruncated());
+                if ("characters".equals(section))
+                {
+                    // 人物重写后 key / 名称可能变化，关系图必须基于最新人物重算，
+                    // 否则 App 端关系边会指向不存在的人物。
+                    stage.accept(stageName("relations"));
+                    ObjectNode relationContext = object().set("setup", setup);
+                    relationContext.set("current", current);
+                    relationContext.put("instruction", instruction);
+                    AiCallResult relationResult = ai.structuredStream(prompt(List.of("relations")),
+                            relationContext.toString(), model, skillId, delta);
+                    JsonNode relations = modelObject(relationResult).path("relations");
+                    BlueprintStructure.merge(current, "relations", null, relations);
+                    generated = new Generated(current,
+                            generated.tokens() + relationResult.getTotalTokens(),
+                            ai.resolveModel(relationResult),
+                            generated.truncated() || relationResult.isTruncated());
+                }
             }
             return saveGenerated(userId, row, setup, generated);
         });

@@ -77,6 +77,10 @@ public class WorkGenJobServiceImpl implements IWorkGenJobService
     @Autowired
     private IWorkTimelineService timelineService;
 
+    /** 章节级人物/物品/关系整理（批量生成落库后补齐章节资料）。 */
+    @Autowired
+    private ChapterDraftService chapterDraftService;
+
     /** 提示词配置（管理端可编辑；null 时回落内置默认）。 */
     @Autowired(required = false)
     private AiPromptService promptService;
@@ -467,6 +471,20 @@ public class WorkGenJobServiceImpl implements IWorkGenJobService
         {
             log.warn("第{}集摘要生成失败 workId={}：{}", episode.getNo(), workId, e.getMessage());
             episode.setError(clip("摘要/台账更新失败：" + e.getMessage(), 300));
+        }
+
+        // 章节资料（人物/物品/关系）：批量生成不能只落正文和摘要，否则每集的人物/物品/关系页永远为空。
+        // 单集失败只影响本章资料，不回滚已生成正文；积分不足时保留正文，等待作者手动整理。
+        try
+        {
+            chapterDraftService.generateMeta(new ChapterDraftService.Request(
+                    workId, chapter.getChapterNo(), "只整理本章实际出场的人物、物品与关系，不要新增作品名单外的人物或道具。",
+                    job.getModel(), null));
+        }
+        catch (Exception e)
+        {
+            log.warn("第{}集章节资料生成失败 workId={}：{}", episode.getNo(), workId, e.getMessage());
+            episode.setError(clip("本章人物/物品/关系整理失败：" + e.getMessage(), 300));
         }
     }
 
