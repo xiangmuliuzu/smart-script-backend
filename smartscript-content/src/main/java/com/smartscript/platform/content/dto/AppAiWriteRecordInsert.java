@@ -58,6 +58,8 @@ public class AppAiWriteRecordInsert
     /** 状态（NOT NULL） */
     private String status;
 
+    private String remark;
+
     public Long getRecordId()
     {
         return recordId;
@@ -196,5 +198,15 @@ public class AppAiWriteRecordInsert
     public void setStatus(String status)
     {
         this.status = status;
+    }
+
+    public String getRemark()
+    {
+        return remark;
+    }
+
+    public void setRemark(String remark)
+    {
+        this.remark = remark;
     }
 }

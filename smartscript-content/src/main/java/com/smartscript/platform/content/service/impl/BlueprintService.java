@@ -10,9 +10,16 @@ import java.util.Map;
 import java.util.ConcurrentModificationException;
 import java.util.LinkedHashMap;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.core.task.TaskExecutor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -20,6 +27,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.smartscript.platform.content.dto.AppWorkCreateRequest;
 import com.smartscript.platform.content.exception.AiServiceUnavailableException;
+import com.smartscript.platform.content.exception.AiQuotaInsufficientException;
 import com.smartscript.platform.content.mapper.AppAiWriteRecordMapper;
 import com.smartscript.platform.content.mapper.AppAiWriteRecordMapper.BlueprintRecord;
 import com.smartscript.platform.content.service.AiCallResult;
@@ -30,9 +38,12 @@ import com.smartscript.platform.identity.IdentityProvider;
 @Service
 public class BlueprintService
 {
+    private static final Logger log = LoggerFactory.getLogger(BlueprintService.class);
     static final String TYPE = "blueprint";
     private static final String DRAFT = "draft";
     private static final String CONFIRMED = "confirmed";
+    private static final String GENERATING = "generating";
+    private static final String FAILED = "failed";
     private static final List<String> SETTING = List.of("storyCore", "world", "outline");
     private static final List<String> ROSTER = List.of("characters", "items", "relations");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -44,6 +55,10 @@ public class BlueprintService
     private final IdentityProvider identity;
     private final TransactionTemplate transaction;
     private final Set<Long> generatingSessions = ConcurrentHashMap.newKeySet();
+
+    @Autowired
+    @Qualifier("threadPoolTaskExecutor")
+    private TaskExecutor executor;
 
     /** 提示词配置服务（可缺省：缺省时回落内置默认） */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -70,8 +85,7 @@ public class BlueprintService
     {
         ObjectNode setup = setup(request);
         Long userId = identity.currentUserId();
-        ai.checkContent(userId, text(setup.path("title")) + "\n" + text(setup.path("inspiration"))
-                + "\n" + text(setup.path("genre")) + "\n" + text(setup.path("prompt")));
+        checkContent(userId, setup);
         if (request.sessionId() != null)
         {
             return generateForSession(userId, request.sessionId(), existing -> {
@@ -90,6 +104,135 @@ public class BlueprintService
         Generated generated = generateBoth(setup.toString(), object(), request.model(), request.skillId(), stage, delta);
         setPlan(generated.blueprint(), setup);
         return transaction.execute(status -> persist(userId, null, setup, generated));
+    }
+
+    public Long startJob(Request request)
+    {
+        ObjectNode setup = setup(request);
+        Long userId = identity.currentUserId();
+        Long retryId = request.sessionId();
+        checkContent(userId, setup);
+        ai.checkPoints(userId);
+        String attempt = "blueprint-generation:" + UUID.randomUUID();
+        String title = recordTitle(setup);
+        Long jobId;
+        if (retryId == null)
+        {
+            jobId = ai.saveRecord(userId, null, TYPE, title, setup.toString(), "{}", "", 0, GENERATING, attempt);
+        }
+        else
+        {
+            if (records.retryBlueprintJob(userId, retryId, attempt, title, setup.toString()) != 1)
+            {
+                throw new IllegalArgumentException("该起稿任务无法重试，请返回作品架查看当前状态");
+            }
+            jobId = retryId;
+        }
+        if (jobId == null)
+        {
+            throw new IllegalStateException("缺少起稿任务编号");
+        }
+        try
+        {
+            executor.execute(() -> runJob(userId, jobId, attempt, setup, request));
+        }
+        catch (RejectedExecutionException e)
+        {
+            failJob(userId, jobId, attempt, "AI 正忙，请稍后重试");
+        }
+        return jobId;
+    }
+
+    private void checkContent(Long userId, ObjectNode setup)
+    {
+        ai.checkContent(userId, text(setup.path("title")) + "\n" + text(setup.path("inspiration"))
+                + "\n" + text(setup.path("genre")) + "\n" + text(setup.path("prompt")));
+    }
+
+    private void runJob(Long userId, Long jobId, String attempt, ObjectNode setup, Request request)
+    {
+        try
+        {
+            Generated generated = generateBoth(setup.toString(), object(), request.model(), request.skillId(), stage -> {
+                String progress = object().put("stage", stage).toString();
+                if (records.updateBlueprintJob(userId, jobId, attempt, GENERATING, progress, null, 0) != 1)
+                {
+                    throw new ConcurrentModificationException();
+                }
+            }, ignored -> { });
+            setPlan(generated.blueprint(), setup);
+            String output = generated.blueprint().put("status", DRAFT).put("updatedAt", now()).toString();
+            transaction.executeWithoutResult(status -> {
+                if (records.updateBlueprintJob(userId, jobId, attempt, DRAFT, output,
+                        generated.model(), generated.tokens()) == 1)
+                {
+                    ai.consumeStructuredPoints(userId, TYPE, jobId, generated.tokens());
+                }
+            });
+        }
+        catch (ConcurrentModificationException ignored)
+        {
+            // 已过期或已开始新尝试，旧任务的结果不再写入。
+        }
+        catch (RuntimeException e)
+        {
+            log.warn("Blueprint generation job {} failed ({})", jobId, e.getClass().getSimpleName());
+            failJob(userId, jobId, attempt, e instanceof AiQuotaInsufficientException
+                    ? e.getMessage() : "作品资料生成失败，请重试");
+        }
+    }
+
+    private void failJob(Long userId, Long jobId, String attempt, String message)
+    {
+        records.updateBlueprintJob(userId, jobId, attempt, FAILED, object().put("error", message).toString(), null, 0);
+    }
+
+    public List<Map<String, Object>> listJobs()
+    {
+        return records.selectBlueprintJobs(identity.currentUserId()).stream().map(row -> job(row, false)).toList();
+    }
+
+    public Map<String, Object> getJob(Long jobId)
+    {
+        BlueprintRecord row = records.selectBlueprintJob(identity.currentUserId(), jobId);
+        if (row == null)
+        {
+            throw new java.util.NoSuchElementException("起稿任务不存在");
+        }
+        return job(row, true);
+    }
+
+    private static Map<String, Object> job(BlueprintRecord row, boolean includeSetup)
+    {
+        ObjectNode setup = parse(row.inputPrompt());
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("sessionId", row.recordId().toString());
+        result.put("status", row.status());
+        result.put("title", text(setup.path("title")));
+        result.put("genre", text(setup.path("genre")));
+        result.put("updatedAt", row.updatedAt());
+        if (includeSetup)
+        {
+            result.put("setup", asMap(setup));
+            if (DRAFT.equals(row.status()))
+            {
+                result.put("blueprint", asMap(parse(row.outputContent())));
+            }
+        }
+        if (row.workId() != null)
+        {
+            result.put("workId", row.workId().toString());
+        }
+        if (GENERATING.equals(row.status()))
+        {
+            result.put("stage", text(parse(row.outputContent()).path("stage")));
+        }
+        if (FAILED.equals(row.status()))
+        {
+            String error = text(parse(row.outputContent()).path("error"));
+            result.put("error", error.isEmpty() ? "生成已中断，请重试" : error);
+        }
+        return result;
     }
 
     public Map<String, Object> get(Long sessionId)
@@ -274,7 +417,7 @@ public class BlueprintService
     {
         String status = row == null ? DRAFT : row.status();
         ObjectNode blueprint = generated.blueprint().put("status", status).put("updatedAt", now());
-        String title = "[起稿]《" + limit(text(setup.path("title")), 94) + "》";
+        String title = recordTitle(setup);
         Long id;
         if (row == null)
         {
@@ -341,6 +484,11 @@ public class BlueprintService
     {
         blueprint.set("planEpisodes", setup.path("episodes"));
         blueprint.set("minutesPerEpisode", setup.path("minutes"));
+    }
+
+    private static String recordTitle(ObjectNode setup)
+    {
+        return "[起稿]《" + limit(text(setup.path("title")), 94) + "》";
     }
 
     static JsonNode findEntry(JsonNode entries, String key)

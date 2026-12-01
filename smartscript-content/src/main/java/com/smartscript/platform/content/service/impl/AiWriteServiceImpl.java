@@ -669,6 +669,12 @@ public class AiWriteServiceImpl implements IAiWriteService
     Long saveRecord(Long userId, Long workId, String writeType, String title, String inputPrompt,
             String outputContent, String model, int tokens, String status)
     {
+        return saveRecord(userId, workId, writeType, title, inputPrompt, outputContent, model, tokens, status, null);
+    }
+
+    Long saveRecord(Long userId, Long workId, String writeType, String title, String inputPrompt,
+            String outputContent, String model, int tokens, String status, String remark)
+    {
         AppAiWriteRecordInsert row = new AppAiWriteRecordInsert();
         row.setUserId(userId);
         row.setWorkId(workId);
@@ -683,6 +689,7 @@ public class AiWriteServiceImpl implements IAiWriteService
         row.setAiModel(model);
         row.setTokensUsed(tokens);
         row.setStatus(status);
+        row.setRemark(remark);
         writeRecordMapper.insertWriteRecord(row);
         return row.getRecordId();
     }

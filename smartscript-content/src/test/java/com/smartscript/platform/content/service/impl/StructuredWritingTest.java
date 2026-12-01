@@ -5,8 +5,11 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.task.TaskExecutor;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -79,6 +82,58 @@ class StructuredWritingTest
 
         assertEquals("古城", result.at("/blueprint/world/setting").asText());
         verify(ai).consumeStructuredPoints(9L, "blueprint", 33L, 25);
+    }
+
+    @Test
+    void blueprintJobReturnsBeforeGenerationAndOnlyCurrentAttemptCanBill()
+    {
+        var transactions = mock(PlatformTransactionManager.class);
+        when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        var ai = mock(AiWriteServiceImpl.class);
+        var records = mock(AppAiWriteRecordMapper.class);
+        var identity = mock(IdentityProvider.class);
+        when(identity.currentUserId()).thenReturn(9L);
+        var service = new BlueprintService(ai, records, null, null, identity, transactions);
+        var queued = new ArrayList<Runnable>();
+        ReflectionTestUtils.setField(service, "executor", (TaskExecutor) queued::add);
+        when(ai.saveRecord(eq(9L), isNull(), eq("blueprint"), anyString(), anyString(),
+                eq("{}"), eq(""), eq(0), eq("generating"), startsWith("blueprint-generation:"))).thenReturn(33L);
+        var start = new BlueprintService.Request("新作", "深夜的信号", null, null, null, null, null, null, null);
+
+        assertEquals(33L, service.startJob(start));
+        verify(ai, never()).structuredStream(anyString(), anyString(), nullable(String.class), nullable(Long.class), any());
+        verify(ai, never()).consumeStructuredPoints(anyLong(), anyString(), anyLong(), anyInt());
+
+        var settings = new AiCallResult("""
+                {"storyCore":{"summary":"深夜的信号"},"world":{"setting":"电台"},
+                 "outline":{"acts":[{"summary":"起"},{"summary":"承"},{"summary":"结"}]}}
+                """, 25, "test");
+        var roster = new AiCallResult("""
+                {"characters":[{"name":"沈岚","role":"电台主播"}],"items":[],"relations":[]}
+                """, 15, "test");
+        when(ai.structuredStream(anyString(), anyString(), isNull(), isNull(), any())).thenReturn(settings, roster);
+        when(ai.resolveModel(roster)).thenReturn("test");
+        when(records.updateBlueprintJob(eq(9L), eq(33L), anyString(), eq("generating"), anyString(),
+                isNull(), eq(0))).thenReturn(1);
+        when(records.updateBlueprintJob(eq(9L), eq(33L), anyString(), eq("draft"), anyString(),
+                eq("test"), eq(40))).thenReturn(1);
+        queued.get(0).run();
+
+        var ordered = inOrder(records, ai, transactions);
+        ordered.verify(transactions).getTransaction(any());
+        ordered.verify(records).updateBlueprintJob(eq(9L), eq(33L), anyString(), eq("draft"),
+                contains("深夜的信号"), eq("test"), eq(40));
+        ordered.verify(ai).consumeStructuredPoints(9L, "blueprint", 33L, 40);
+        verify(identity).currentUserId();
+
+        when(records.retryBlueprintJob(eq(9L), eq(33L), anyString(), anyString(), anyString())).thenReturn(1);
+        assertEquals(33L, service.startJob(new BlueprintService.Request("新作", "深夜的信号",
+                null, null, null, null, null, null, 33L)));
+        when(records.updateBlueprintJob(eq(9L), eq(33L), anyString(), eq("generating"), anyString(),
+                isNull(), eq(0))).thenReturn(0);
+        queued.get(1).run();
+        verify(ai, times(2)).structuredStream(anyString(), anyString(), isNull(), isNull(), any());
+        verify(ai, times(1)).consumeStructuredPoints(9L, "blueprint", 33L, 40);
     }
 
     @Test

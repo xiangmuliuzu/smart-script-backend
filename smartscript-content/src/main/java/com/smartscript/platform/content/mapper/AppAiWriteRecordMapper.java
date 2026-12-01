@@ -57,6 +57,17 @@ public interface AppAiWriteRecordMapper
 
     BlueprintRecord selectBlueprintByWork(@Param("userId") Long userId, @Param("workId") Long workId);
 
+    List<BlueprintRecord> selectBlueprintJobs(@Param("userId") Long userId);
+
+    BlueprintRecord selectBlueprintJob(@Param("userId") Long userId, @Param("recordId") Long recordId);
+
+    int retryBlueprintJob(@Param("userId") Long userId, @Param("recordId") Long recordId,
+            @Param("attempt") String attempt, @Param("title") String title, @Param("input") String input);
+
+    int updateBlueprintJob(@Param("userId") Long userId, @Param("recordId") Long recordId,
+            @Param("attempt") String attempt, @Param("status") String status, @Param("output") String output,
+            @Param("model") String model, @Param("tokens") int tokens);
+
     int updateBlueprint(@Param("userId") Long userId, @Param("recordId") Long recordId,
             @Param("title") String title, @Param("input") String input, @Param("output") String output,
             @Param("model") String model, @Param("tokens") int tokens);

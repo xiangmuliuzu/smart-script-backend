@@ -100,6 +100,25 @@ public class AppAiController
         return structuredResponse(() -> blueprints.get(sessionId));
     }
 
+    @PreAuthorize("@contentAuthorAccess.allowed()")
+    @PostMapping("/blueprint/jobs")
+    public AppApiResponse<Map<String, String>> startBlueprintJob(@RequestBody(required = false) BlueprintService.Request body)
+    {
+        return structuredResponse(() -> Map.of("sessionId", blueprints.startJob(body).toString()));
+    }
+
+    @GetMapping("/blueprint/jobs")
+    public AppApiResponse<List<Map<String, Object>>> listBlueprintJobs()
+    {
+        return structuredResponse(blueprints::listJobs);
+    }
+
+    @GetMapping("/blueprint/jobs/{sessionId}")
+    public AppApiResponse<Map<String, Object>> getBlueprintJob(@PathVariable Long sessionId)
+    {
+        return structuredResponse(() -> blueprints.getJob(sessionId));
+    }
+
     @PostMapping(value = "/blueprint/regenerate", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<StreamingResponseBody> regenerateBlueprint(@RequestBody(required = false) BlueprintService.RegenerateRequest body,
             HttpServletRequest request)
