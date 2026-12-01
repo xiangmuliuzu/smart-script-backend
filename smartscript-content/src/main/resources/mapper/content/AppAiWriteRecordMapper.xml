@@ -135,6 +135,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		where user_id = #{userId} and record_id = #{recordId} and write_type = 'blueprint'
 	</update>
 
+	<!-- 图片等资料写回：只覆盖 output_content，模型与 token 记账保持不变。 -->
+	<update id="updateBlueprintOutput">
+		update sys_ai_write_record
+		set output_content = #{output}, word_count = char_length(#{output}), update_time = now()
+		where user_id = #{userId} and record_id = #{recordId} and write_type = 'blueprint'
+	</update>
+
 	<update id="confirmBlueprint">
 		update sys_ai_write_record
 		set status = 'confirmed', work_id = #{workId}, remark = json_object('confirmedWorkId', #{workId}),

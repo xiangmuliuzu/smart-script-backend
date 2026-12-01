@@ -31,6 +31,13 @@ public class JwtAuthenticationTokenFilter extends OncePerRequestFilter
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException
     {
+        // 站内实时通知端点由 NotifyHandshakeInterceptor 独立完成跨域鉴权（浏览器只能走查询参数，
+        // 原生客户端只能走请求头，两种凭证形态都要放行），此处不得按 admin 域口径拦截。
+        if (request.getRequestURI() != null && request.getRequestURI().startsWith("/ws/"))
+        {
+            chain.doFilter(request, response);
+            return;
+        }
         LoginUser loginUser = tokenService.getLoginUser(request);
         if (loginUser != null && !"admin".equals(loginUser.getCredentialDomain()))
         {

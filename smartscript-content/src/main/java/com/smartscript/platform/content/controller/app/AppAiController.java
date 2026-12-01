@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -39,6 +40,8 @@ import com.smartscript.platform.content.dto.AppAiWriteResult;
 import com.smartscript.platform.content.dto.AppPageResult;
 import com.smartscript.platform.content.exception.AiQuotaInsufficientException;
 import com.smartscript.platform.content.exception.AiServiceUnavailableException;
+import com.smartscript.platform.content.service.AiPrompts;
+import com.smartscript.platform.content.service.AiPromptService;
 import com.smartscript.platform.content.service.IAiWriteService;
 import com.smartscript.platform.content.service.impl.BlueprintService;
 import com.smartscript.platform.content.service.impl.ChapterDraftService;
@@ -79,12 +82,15 @@ public class AppAiController
     private final IAiWriteService aiWriteService;
     private final BlueprintService blueprints;
     private final ChapterDraftService chapters;
+    private final AiPromptService aiPromptService;
 
-    public AppAiController(IAiWriteService aiWriteService, BlueprintService blueprints, ChapterDraftService chapters)
+    public AppAiController(IAiWriteService aiWriteService, BlueprintService blueprints, ChapterDraftService chapters,
+            AiPromptService aiPromptService)
     {
         this.aiWriteService = aiWriteService;
         this.blueprints = blueprints;
         this.chapters = chapters;
+        this.aiPromptService = aiPromptService;
     }
 
     @PostMapping(value = "/blueprint/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -131,6 +137,20 @@ public class AppAiController
     public AppApiResponse<Map<String, Long>> confirmBlueprint(@PathVariable Long sessionId)
     {
         return structuredResponse(() -> Map.of("workId", blueprints.confirm(sessionId)));
+    }
+
+    /**
+     * 写回作品资料里的图片地址（生成图转存服务器后按 key 合并进 blueprint JSON）。
+     *
+     * @param sessionId Blueprint 会话ID
+     * @param body {characters: {key: {threeViewUrls, portraitUrl, name?}}, items: {key: {imageUrl, name?}}}
+     * @return data = {sessionId, status, updatedAt, blueprint}；会话不存在 404，地址非法 400
+     */
+    @PutMapping("/blueprint/{sessionId}/media")
+    public AppApiResponse<Map<String, Object>> saveBlueprintMedia(@PathVariable Long sessionId,
+            @RequestBody(required = false) Map<String, Object> body)
+    {
+        return structuredResponse(() -> blueprints.saveMedia(sessionId, body));
     }
 
     @PostMapping(value = "/chapter-draft/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -443,6 +463,36 @@ public class AppAiController
     public AppApiResponse<List<Map<String, Object>>> models()
     {
         List<Map<String, Object>> list = aiWriteService.listEnabledModels();
+        return AppApiResponse.ok(list);
+    }
+
+    /**
+     * AI 生图提示词模板（供创作者端运行时取词，管理端「提示词配置」可编辑）。
+     *
+     * 只返回生图链路需要的 ai.image.* 分组，取当前生效模板原文（库内 status=0 优先，
+     * 缺失/停用回落内置默认）；占位符 {{name}} 原样下发，由前端渲染填充。
+     *
+     * @return data = [{promptKey, variables, content}, ...]
+     */
+    @GetMapping("/image-prompts")
+    public AppApiResponse<List<Map<String, Object>>> imagePrompts()
+    {
+        List<Map<String, Object>> list = new java.util.ArrayList<>();
+        for (String key : new String[] {
+                AiPrompts.IMAGE_CHARACTER_FRONT, AiPrompts.IMAGE_CHARACTER_REF,
+                AiPrompts.IMAGE_ITEM_FRONT, AiPrompts.IMAGE_ITEM_REF, AiPrompts.IMAGE_COVER,
+                AiPrompts.IMAGE_CHARACTER_NEGATIVE, AiPrompts.IMAGE_ITEM_NEGATIVE, AiPrompts.IMAGE_COVER_NEGATIVE })
+        {
+            AiPrompts.Def def = AiPrompts.def(key);
+            if (def == null)
+            {
+                continue;
+            }
+            list.add(Map.of(
+                    "promptKey", key,
+                    "variables", def.getVariables() == null ? "" : def.getVariables(),
+                    "content", aiPromptService.template(key)));
+        }
         return AppApiResponse.ok(list);
     }
 

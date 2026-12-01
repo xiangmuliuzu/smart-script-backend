@@ -74,4 +74,8 @@ public interface AppAiWriteRecordMapper
 
     int confirmBlueprint(@Param("userId") Long userId, @Param("recordId") Long recordId,
             @Param("workId") Long workId, @Param("output") String output);
+
+    /** 仅覆盖 output_content（图片等资料写回），不动 ai_model / tokens_used。 */
+    int updateBlueprintOutput(@Param("userId") Long userId, @Param("recordId") Long recordId,
+            @Param("output") String output);
 }

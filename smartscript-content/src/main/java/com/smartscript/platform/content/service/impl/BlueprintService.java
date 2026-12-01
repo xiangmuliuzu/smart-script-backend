@@ -24,6 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.smartscript.platform.content.dto.AppWorkCreateRequest;
 import com.smartscript.platform.content.exception.AiServiceUnavailableException;
@@ -378,6 +379,123 @@ public class BlueprintService
             }
             return workId;
         });
+    }
+
+    public Map<String, Object> saveMedia(Long sessionId, Map<String, Object> mediaBody)
+    {
+        if (mediaBody == null || mediaBody.isEmpty())
+        {
+            throw new IllegalArgumentException("缺少图片资料");
+        }
+        JsonNode media = fromMap(mediaBody);
+        Long userId = identity.currentUserId();
+        return transaction.execute(status -> {
+            BlueprintRecord row = session(userId, sessionId, true);
+            ObjectNode blueprint = parse(row.outputContent());
+            mergeMedia(blueprint, media);
+            String updatedAt = now();
+            blueprint.put("status", row.status()).put("updatedAt", updatedAt);
+            String output = blueprint.toString();
+            validateLength(output, 1_000_000, "作品资料");
+            if (records.updateBlueprintOutput(userId, row.recordId(), output) != 1)
+            {
+                throw new IllegalStateException("保存作品图片失败");
+            }
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("sessionId", row.recordId());
+            data.put("status", row.status());
+            data.put("updatedAt", updatedAt);
+            data.put("blueprint", asMap(blueprint));
+            return data;
+        });
+    }
+
+    private static final Map<String, List<String>> MEDIA_SECTIONS = Map.of(
+            "characters", List.of("threeViewUrls", "portraitUrl"),
+            "items", List.of("imageUrl", "threeViewUrls"));
+
+    private static void mergeMedia(ObjectNode blueprint, JsonNode media)
+    {
+        MEDIA_SECTIONS.forEach((section, fields) -> {
+            JsonNode patches = media.path(section);
+            if (!patches.isObject())
+            {
+                return;
+            }
+            JsonNode entriesNode = blueprint.path(section);
+            if (!entriesNode.isArray())
+            {
+                throw new IllegalArgumentException("作品资料缺少 " + section + " 列表");
+            }
+            ArrayNode entries = (ArrayNode) entriesNode;
+            patches.fields().forEachRemaining(patch -> mergeMediaEntry(entries, patch.getKey(), patch.getValue(), fields));
+        });
+    }
+
+    private static void mergeMediaEntry(ArrayNode entries, String key, JsonNode patch, List<String> fields)
+    {
+        if (optional(key) == null || !patch.isObject())
+        {
+            throw new IllegalArgumentException("图片资料格式不正确");
+        }
+        ObjectNode entry = null;
+        for (JsonNode node : entries)
+        {
+            if (node.isObject() && key.equals(text(node.path("key"))))
+            {
+                entry = (ObjectNode) node;
+                break;
+            }
+        }
+        if (entry == null)
+        {
+            entry = entries.addObject();
+            entry.put("key", key);
+            copyMediaText(patch, entry, "name");
+            copyMediaText(patch, entry, "role");
+        }
+        for (String field : fields)
+        {
+            JsonNode value = patch.path(field);
+            if (value.isObject())
+            {
+                ObjectNode holder = entry.path(field).isObject()
+                        ? (ObjectNode) entry.path(field) : entry.putObject(field);
+                value.fields().forEachRemaining(item -> putMediaUrl(holder, item.getKey(), item.getValue()));
+            }
+            else if (!value.isMissingNode())
+            {
+                putMediaUrl(entry, field, value);
+            }
+        }
+    }
+
+    private static void copyMediaText(JsonNode from, ObjectNode to, String field)
+    {
+        JsonNode value = from.path(field);
+        if (value.isTextual() && !value.textValue().isBlank())
+        {
+            to.put(field, limit(value.textValue().strip(), 100));
+        }
+    }
+
+    private static void putMediaUrl(ObjectNode target, String field, JsonNode value)
+    {
+        if (optional(field) == null || !value.isTextual())
+        {
+            throw new IllegalArgumentException("图片地址必须是字符串");
+        }
+        String url = value.textValue().strip();
+        if (url.isEmpty())
+        {
+            target.remove(field);
+            return;
+        }
+        if (url.length() > 500 || !url.startsWith("/") && !url.startsWith("http://") && !url.startsWith("https://"))
+        {
+            throw new IllegalArgumentException("图片地址不合法");
+        }
+        target.put(field, url);
     }
 
     private Generated generateBoth(String input, ObjectNode previous, String model, Long skillId, Consumer<String> stage,

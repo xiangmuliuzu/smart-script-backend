@@ -11,6 +11,7 @@ import com.ruoyi.common.exception.file.FileSizeLimitExceededException;
 import com.ruoyi.common.exception.file.InvalidExtensionException;
 import com.ruoyi.common.utils.file.FileUploadUtils;
 import com.ruoyi.common.utils.file.MimeTypeUtils;
+import com.ruoyi.framework.storage.ProfileStorageService;
 import com.smartscript.platform.content.dto.AppUploadResult;
 import com.smartscript.platform.content.exception.AppContentUploadException;
 
@@ -60,6 +61,13 @@ public class AppContentFileUploadService
     /** 剧本文档扩展名白名单 */
     private static final String[] SCRIPT_EXTENSION = { "txt", "doc", "docx", "pdf" };
 
+    private final ProfileStorageService storage;
+
+    public AppContentFileUploadService(ProfileStorageService storage)
+    {
+        this.storage = storage;
+    }
+
     /** 缺省/未知 type 时的合并白名单（图片+文档）；图片部分与合同签署 detectImageExtension 对齐 */
     private static final String[] DEFAULT_EXTENSION = {
             "bmp", "gif", "jpg", "jpeg", "png", "webp", "txt", "doc", "docx", "pdf" };
@@ -86,6 +94,8 @@ public class AppContentFileUploadService
         {
             // 复用若依上传实现：同一上传目录 + 同一套扩展名/文件名长度校验
             storedPath = FileUploadUtils.upload(RuoYiConfig.getUploadPath(), file, extensionsOf(type));
+            // 同步到 MinIO（未启用时为空操作），避免文件只留在接收上传的开发机上
+            storage.publishUrl(storedPath);
         }
         catch (InvalidExtensionException | FileSizeLimitExceededException | FileNameLengthLimitExceededException e)
         {
