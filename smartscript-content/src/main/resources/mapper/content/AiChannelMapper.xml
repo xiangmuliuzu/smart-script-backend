@@ -6,6 +6,7 @@
         <id     property="channelId"   column="channel_id" />
         <result property="channelName" column="channel_name" />
         <result property="provider"    column="provider" />
+        <result property="channelType" column="channel_type" />
         <result property="baseUrl"     column="base_url" />
         <result property="apiKey"      column="api_key" />
         <result property="models"      column="models" />
@@ -21,13 +22,13 @@
     </resultMap>
 
     <sql id="selectAiChannelVo">
-        select channel_id, channel_name, provider, base_url, api_key, models, default_model, is_default,
+        select channel_id, channel_name, provider, channel_type, base_url, api_key, models, default_model, is_default,
                status, sort, create_by, create_time, update_by, update_time, remark
         from sys_ai_channel
     </sql>
 
     <sql id="selectAiChannelBriefVo">
-        select channel_id, channel_name, provider, base_url, models, default_model, is_default,
+        select channel_id, channel_name, provider, channel_type, base_url, models, default_model, is_default,
                status, sort, create_by, create_time, update_by, update_time, remark
         from sys_ai_channel
     </sql>
@@ -37,6 +38,9 @@
         <where>
             <if test="channelName != null and channelName != ''">
                 and channel_name like concat('%', #{channelName}, '%')
+            </if>
+            <if test="channelType != null and channelType != ''">
+                and channel_type = #{channelType}
             </if>
             <if test="status != null and status != ''">
                 and status = #{status}
@@ -62,6 +66,9 @@
     <select id="selectEnabledChannelList" resultMap="AiChannelResult">
         <include refid="selectAiChannelVo" />
         where status = '0'
+        <if test="channelType != null and channelType != ''">
+            and channel_type = #{channelType}
+        </if>
         order by sort asc, channel_id asc
     </select>
 
@@ -71,6 +78,7 @@
         <trim prefix="(" suffix=")" suffixOverrides=",">
             <if test="channelName != null">channel_name,</if>
             <if test="provider != null">provider,</if>
+            <if test="channelType != null">channel_type,</if>
             <if test="baseUrl != null">base_url,</if>
             <if test="apiKey != null">api_key,</if>
             <if test="models != null">models,</if>
@@ -85,6 +93,7 @@
         <trim prefix="values (" suffix=")" suffixOverrides=",">
             <if test="channelName != null">#{channelName},</if>
             <if test="provider != null">#{provider},</if>
+            <if test="channelType != null">#{channelType},</if>
             <if test="baseUrl != null">#{baseUrl},</if>
             <if test="apiKey != null">#{apiKey},</if>
             <if test="models != null">#{models},</if>
@@ -103,6 +112,7 @@
         <trim prefix="SET" suffixOverrides=",">
             <if test="channelName != null">channel_name = #{channelName},</if>
             <if test="provider != null">provider = #{provider},</if>
+            <if test="channelType != null">channel_type = #{channelType},</if>
             <if test="baseUrl != null">base_url = #{baseUrl},</if>
             <if test="apiKey != null">api_key = #{apiKey},</if>
             <if test="models != null">models = #{models},</if>

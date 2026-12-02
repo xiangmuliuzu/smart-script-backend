@@ -11,12 +11,19 @@ import java.util.Date;
  * 调用，调用回退默认环境配置）；models 为逗号分隔的可用模型列表；
  * default_model 为渠道内默认模型（须属于 models）；is_default 标识全站默认渠道
  * （唯一，1 是，用户端未指定模型时走该渠道 + 其 default_model）；
- * status 0 启用 / 1 停用。
+ * status 0 启用 / 1 停用；channel_type 渠道用途：text 生文 AI / image 生图 AI，
+ * 生文调用路由与模型下拉只取 text 渠道，生图渠道不会混入。
  *
  * @author xiangsipeng
  */
 public class AiChannel
 {
+    /** 渠道用途：生文 AI（对话/创作路由只认它） */
+    public static final String TYPE_TEXT = "text";
+
+    /** 渠道用途：生图 AI（不参与生文调用路由与模型下拉） */
+    public static final String TYPE_IMAGE = "image";
+
     /** 渠道 ID */
     private Long channelId;
 
@@ -25,6 +32,9 @@ public class AiChannel
 
     /** 服务商标识（预留，如 deepseek / openai，默认 openai-compatible） */
     private String provider;
+
+    /** 渠道用途：text 生文 AI / image 生图 AI */
+    private String channelType;
 
     /** API 基址 */
     private String baseUrl;
@@ -90,6 +100,16 @@ public class AiChannel
     public void setProvider(String provider)
     {
         this.provider = provider;
+    }
+
+    public String getChannelType()
+    {
+        return channelType;
+    }
+
+    public void setChannelType(String channelType)
+    {
+        this.channelType = channelType;
     }
 
     public String getBaseUrl()

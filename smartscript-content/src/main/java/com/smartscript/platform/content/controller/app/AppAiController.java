@@ -454,15 +454,19 @@ public class AppAiController
     /**
      * 用户端可选模型列表（E 模块）
      *
-     * 返回全部启用渠道的 {channelId, channelName, provider, models, defaultModel}
+     * 返回启用渠道的 {channelId, channelName, provider, channelType, models, defaultModel}
      * （不含 apiKey），供 PC 用户端 / App 端 AI 调用页「模型选择」下拉使用。
+     * type=text（缺省，生文功能与不传参数的旧客户端都走它）/ type=image（生图渠道）/
+     * type=all（不限用途）。生文场景（大纲、正文等）不得出现生图渠道。
      *
-     * @return data = [{channelId, channelName, provider, models: [...], defaultModel}, ...]
+     * @return data = [{channelId, channelName, provider, channelType, models: [...], defaultModel}, ...]
      */
     @GetMapping("/models")
-    public AppApiResponse<List<Map<String, Object>>> models()
+    public AppApiResponse<List<Map<String, Object>>> models(
+            @RequestParam(value = "type", required = false, defaultValue = "text") String type)
     {
-        List<Map<String, Object>> list = aiWriteService.listEnabledModels();
+        String channelType = "all".equalsIgnoreCase(type) ? null : type;
+        List<Map<String, Object>> list = aiWriteService.listEnabledModels(channelType);
         return AppApiResponse.ok(list);
     }
 

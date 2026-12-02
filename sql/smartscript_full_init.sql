@@ -2932,6 +2932,7 @@ CREATE TABLE IF NOT EXISTS `sys_ai_channel` (
   `channel_id` bigint NOT NULL AUTO_INCREMENT COMMENT '渠道ID',
   `channel_name` varchar(50) COLLATE utf8mb4_general_ci NOT NULL COMMENT '渠道名称（唯一）',
   `provider` varchar(30) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'openai-compatible' COMMENT '服务商（预留）',
+  `channel_type` varchar(10) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'text' COMMENT '渠道用途：text生文 image生图',
   `base_url` varchar(200) COLLATE utf8mb4_general_ci NOT NULL COMMENT 'API 基址',
   `api_key` varchar(200) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '接口密钥（可空，空时不参与调用路由）',
   `models` varchar(500) COLLATE utf8mb4_general_ci NOT NULL COMMENT '可用模型列表（逗号分隔）',
