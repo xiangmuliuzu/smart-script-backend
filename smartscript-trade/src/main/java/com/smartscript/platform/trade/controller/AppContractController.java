@@ -19,11 +19,12 @@ import java.util.Map;
  * <ul>
  *   <li>GET /list — 合同列表（可按买卖角色与状态过滤，分页）</li>
  *   <li>GET /{orderId} — 按订单取合同详情</li>
- *   <li>POST /{contractId}/sign — 签署合同（multipart：signatureImage 可选、sealImage 可选、placements 上传件拖拽定位 JSON 可选）</li>
+ *   <li>POST /{contractId}/sign — 签署合同（multipart：signatureImage 可选、sealImage 可选、placements 上传件拖拽定位 JSON 可选、expectedVersion 所见内容版本可选）</li>
  *   <li>GET /templates — 平台合同模板目录（可按 contractId 返回贴合默认条款）</li>
- *   <li>PUT /{contractId}/content — 编辑合同正文条款（进入签署即锁定）</li>
+ *   <li>PUT /{contractId}/content — 编辑合同正文条款（进入签署即锁定；expectedVersion if-match 防并发覆盖）</li>
  *   <li>POST /{contractId}/source-pdf — 上传 PDF 替换模板（进入签署即锁定）</li>
  *   <li>PUT /{contractId}/source-pdf/off — 从上传件切回平台模板（进入签署即锁定）</li>
+ *   <li>GET /{contractId}/revisions — 条款修订历史（买卖双方可见）</li>
  * </ul>
  */
 @RestController
@@ -108,11 +109,12 @@ public class AppContractController
     public AjaxResult sign(@PathVariable Long contractId,
                            @RequestParam(value = "signatureImage", required = false) MultipartFile signatureImage,
                            @RequestParam(value = "sealImage", required = false) MultipartFile sealImage,
-                           @RequestParam(value = "placements", required = false) String placements)
+                           @RequestParam(value = "placements", required = false) String placements,
+                           @RequestParam(value = "expectedVersion", required = false) Integer expectedVersion)
     {
         try
         {
-            Map<String, Object> result = contractService.sign(contractId, signatureImage, sealImage, placements);
+            Map<String, Object> result = contractService.sign(contractId, signatureImage, sealImage, placements, expectedVersion);
             return success(result);
         }
         catch (IllegalArgumentException | IllegalStateException e)
@@ -150,7 +152,8 @@ public class AppContractController
     /**
      * 编辑合同正文条款（未进入签署时可改，任一方已签即锁定）。
      * <p>
-     * 请求体：{ templateId, clausesText }；锁定/非法参数返回 code=500 + message，前端据此弹提示。
+     * 请求体：{ templateId, clausesText, expectedVersion? }；锁定/非法参数返回 code=500 + message，前端据此弹提示。
+     * expectedVersion 为前端打开编辑页时的内容版本，落后于库中版本即拒绝（并发编辑防覆盖）。
      */
     @PutMapping("/{contractId}/content")
     public AjaxResult updateContent(@PathVariable Long contractId,
@@ -160,7 +163,8 @@ public class AppContractController
         {
             String templateId = body == null ? null : body.get("templateId");
             String clausesText = body == null ? null : body.get("clausesText");
-            return success(contractService.updateContractContent(contractId, templateId, clausesText));
+            Integer expectedVersion = parseVersion(body == null ? null : body.get("expectedVersion"));
+            return success(contractService.updateContractContent(contractId, templateId, clausesText, expectedVersion));
         }
         catch (IllegalArgumentException | IllegalStateException e)
         {
@@ -177,11 +181,12 @@ public class AppContractController
      */
     @PostMapping("/{contractId}/source-pdf")
     public AjaxResult uploadSourcePdf(@PathVariable Long contractId,
-                                      @RequestParam(value = "file", required = false) MultipartFile file)
+                                      @RequestParam(value = "file", required = false) MultipartFile file,
+                                      @RequestParam(value = "expectedVersion", required = false) Integer expectedVersion)
     {
         try
         {
-            return success(contractService.uploadSourcePdf(contractId, file));
+            return success(contractService.uploadSourcePdf(contractId, file, expectedVersion));
         }
         catch (IllegalArgumentException | IllegalStateException e)
         {
@@ -203,7 +208,8 @@ public class AppContractController
         try
         {
             String templateId = body == null ? null : body.get("templateId");
-            return success(contractService.switchToTemplate(contractId, templateId));
+            Integer expectedVersion = parseVersion(body == null ? null : body.get("expectedVersion"));
+            return success(contractService.switchToTemplate(contractId, templateId, expectedVersion));
         }
         catch (IllegalArgumentException | IllegalStateException e)
         {
@@ -212,6 +218,43 @@ public class AppContractController
         catch (Exception e)
         {
             return error("切回模板失败：" + e.getMessage());
+        }
+    }
+
+    /**
+     * 合同条款修订历史（倒序，最多 50 条）：版本号、来源、操作角色、时间，供"查看修改处"弹窗回查。
+     */
+    @GetMapping("/{contractId}/revisions")
+    public AjaxResult revisions(@PathVariable Long contractId)
+    {
+        try
+        {
+            return success(contractService.listRevisions(contractId));
+        }
+        catch (IllegalArgumentException | IllegalStateException e)
+        {
+            return error(e.getMessage());
+        }
+        catch (Exception e)
+        {
+            return error("获取修订记录失败：" + e.getMessage());
+        }
+    }
+
+    /** 请求体里的版本号字符串转 Integer；非法/空返回 null（跳过 if-match）。 */
+    private Integer parseVersion(String raw)
+    {
+        if (raw == null || raw.isBlank())
+        {
+            return null;
+        }
+        try
+        {
+            return Integer.valueOf(raw.trim());
+        }
+        catch (NumberFormatException e)
+        {
+            return null;
         }
     }
 
