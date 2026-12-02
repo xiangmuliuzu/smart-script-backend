@@ -25,6 +25,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		<result property="lengthType"       column="length_type"       />
 		<result property="summary"          column="summary"           />
 		<result property="price"            column="price"             />
+		<result property="priceNonExclusive" column="price_non_exclusive" />
+		<result property="priceExclusive"   column="price_exclusive"   />
+		<result property="priceAdaptation"  column="price_adaptation"  />
 		<result property="tradeType"        column="trade_type"        />
 		<result property="tradeEnabled"     column="trade_enabled"     />
 		<result property="negotiableMin"    column="negotiable_min"    />
@@ -76,7 +79,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 	<sql id="selectWorkVo">
 		select w.work_id, w.title, w.cover, w.author_id, w.channel_id, w.work_type, w.upload_type,
 		       w.length_type, w.summary,
-		       w.price, w.trade_type, w.trade_enabled, w.negotiable_min, w.negotiable_max,
+		       w.price, w.price_non_exclusive, w.price_exclusive, w.price_adaptation,
+		       w.trade_type, w.trade_enabled, w.negotiable_min, w.negotiable_max,
 		       w.quote_valid_days, w.word_count, w.episode_count, w.duration,
 		       w.is_free, w.preview_enabled, w.preview_episodes,
 		       w.status, w.is_copyrighted, w.view_count, w.favorite_count, w.sale_count,
@@ -266,6 +270,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		<result property="lengthType"       column="length_type"       />
 		<result property="summary"          column="summary"           />
 		<result property="price"            column="price"             />
+		<result property="priceNonExclusive" column="price_non_exclusive" />
+		<result property="priceExclusive"   column="price_exclusive"   />
+		<result property="priceAdaptation"  column="price_adaptation"  />
 		<result property="tradeType"        column="trade_type"        />
 		<result property="tradeEnabled"     column="trade_enabled"     />
 		<result property="wordCount"        column="word_count"        />
@@ -324,7 +331,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 	<!-- 列表公共列（标签由 Service 层批量回填） -->
 	<sql id="selectAppWorkVo">
 		select w.work_id, w.title, w.cover, w.author_id, w.work_type, w.upload_type,
-		       w.length_type, w.summary, w.price, w.trade_type, w.trade_enabled,
+		       w.length_type, w.summary, w.price, w.price_non_exclusive, w.price_exclusive,
+		       w.price_adaptation, w.trade_type, w.trade_enabled,
 		       w.word_count, w.episode_count, w.duration, w.is_free, w.preview_enabled,
 		       w.preview_episodes, w.status, w.is_copyrighted, w.quality_level,
 		       w.view_count, w.favorite_count, w.sale_count, w.rating, w.create_time,
@@ -379,7 +387,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 	<select id="selectAppWorkById" parameterType="Long" resultMap="AppWorkDtoResult">
 		select w.work_id, w.title, w.cover, w.author_id, w.work_type, w.upload_type,
 		       w.length_type, w.summary,
-		       w.price, w.trade_type, w.trade_enabled,
+		       w.price, w.price_non_exclusive, w.price_exclusive, w.price_adaptation,
+		       w.trade_type, w.trade_enabled,
 		       w.word_count, w.episode_count, w.duration, w.is_free, w.preview_enabled,
 		       w.preview_episodes, w.status, w.is_copyrighted, w.quality_level,
 		       <include refid="copyrightRegistrationStatus"/> as copyright_registration_status,
@@ -512,6 +521,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 			<if test="summary != null">summary = #{summary},</if>
 			<if test="cover != null and cover != ''">cover = #{cover},</if>
 			<if test="price != null">price = #{price},</if>
+			<if test="priceNonExclusive != null">price_non_exclusive = #{priceNonExclusive},</if>
+			<if test="priceExclusive != null">price_exclusive = #{priceExclusive},</if>
+			<if test="priceAdaptation != null">price_adaptation = #{priceAdaptation},</if>
 			<if test="tradeType != null">trade_type = #{tradeType},</if>
 			<if test="channelId != null">channel_id = #{channelId},</if>
 			<if test="duration != null">duration = #{duration},</if>
