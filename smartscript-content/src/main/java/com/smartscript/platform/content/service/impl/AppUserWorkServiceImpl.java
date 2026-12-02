@@ -7,6 +7,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import com.github.pagehelper.PageHelper;
+import com.github.pagehelper.PageInfo;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -585,6 +587,22 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
             result.add(toListItem(work, derived, latest));
         }
         return result;
+    }
+
+    @Override
+    public Map<String, Object> listRecentWorks(Long userId, int pageNum, int pageSize)
+    {
+        PageHelper.startPage(Math.max(1, pageNum), Math.max(1, Math.min(100, pageSize)));
+        List<SysWork> works = workMapper.selectWorkListByAuthor(userId);
+        long total = new PageInfo<>(works).getTotal();
+        if (works.isEmpty()) return Map.of("total", total, "list", List.of());
+
+        Map<Long, SysWorkReviewRecord> latestByWork = latestRecordsByWork(works);
+        var rows = works.stream().map(work -> {
+            var latest = latestByWork.get(work.getWorkId());
+            return toListItem(work, deriveStatus(latest), latest);
+        }).toList();
+        return Map.of("total", total, "list", rows);
     }
 
     @Override

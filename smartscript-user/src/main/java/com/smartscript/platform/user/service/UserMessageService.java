@@ -284,7 +284,7 @@ public class UserMessageService
             throw new AppAuthException(AppUserErrorCodes.PARAM, 400, "消息类型不正确，请刷新后重试");
         }
         String value = type.trim().toUpperCase();
-        if (!TYPES.contains(value))
+        if (!TYPES.contains(value) && !(allowBlank && Set.of("TRADE_NOTICES", "RIGHTS_NOTICES").contains(value)))
         {
             throw new AppAuthException(AppUserErrorCodes.PARAM, 400, "消息类型不正确，请刷新后重试");
         }

@@ -102,6 +102,13 @@ public class AppUserWorkController
         }
     }
 
+    @GetMapping("/recent")
+    public AppApiResponse<Map<String, Object>> recent(@RequestParam(defaultValue = "1") int pageNum,
+            @RequestParam(defaultValue = "10") int pageSize)
+    {
+        return AppApiResponse.ok(userWorkService.listRecentWorks(requireLogin(), pageNum, pageSize));
+    }
+
     /**
      * 工作台作品统计（A1 工作台首页统计卡片）
      *

@@ -96,6 +96,25 @@ class UserCenterMapperSqlTest
     }
 
     @Test
+    void portalMessageCategoriesFilterTheDatabaseBeforePagination() throws Exception
+    {
+        Configuration configuration = parseMapper();
+        String inboxResource = "mapper/user/UserInboxMapper.xml";
+        try (InputStream xml = getClass().getClassLoader().getResourceAsStream(inboxResource))
+        {
+            assertNotNull(xml);
+            new XMLMapperBuilder(xml, configuration, inboxResource, configuration.getSqlFragments()).parse();
+        }
+        for (String statement : new String[] { AppUserCenterMapper.class.getName() + ".selectMyMessages", UserInboxMapper.class.getName() + ".selectInbox" })
+        {
+            var trade = sqlOf(configuration, statement, Map.of("userId", 7L, "type", "TRADE_NOTICES", "portalRole", "SELLER"));
+            var rights = sqlOf(configuration, statement, Map.of("userId", 7L, "type", "RIGHTS_NOTICES", "portalRole", "BUYER"));
+            assertTrue(trade.contains("'TRANSACTION'") && trade.contains("'ORDER'") && trade.contains("r.user_id = ?"));
+            assertTrue(rights.contains("'SEAL'") && rights.contains("'COPYRIGHT_CERT'") && rights.contains("n.audience = ?"));
+        }
+    }
+
+    @Test
     void markReadIsIdempotentConditionalUpdate() throws Exception
     {
         Configuration configuration = parseMapper();

@@ -3,6 +3,7 @@ package com.smartscript.platform.trade.service;
 import java.math.BigDecimal;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -79,6 +80,11 @@ public class TradeOrderService
     public List<SysOrder> selectOrderList(SysOrder order)
     {
         return orderMapper.selectOrderList(order);
+    }
+
+    public List<Map<String, Object>> selectBuyerActivity(Long buyerId)
+    {
+        return orderMapper.selectBuyerActivity(buyerId);
     }
 
     public SysOrder selectOrderById(Long orderId)

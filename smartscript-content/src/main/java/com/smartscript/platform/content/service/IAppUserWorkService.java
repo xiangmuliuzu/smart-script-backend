@@ -181,6 +181,8 @@ public interface IAppUserWorkService
      */
     List<Map<String, Object>> listWorks(Long userId, String statusFilter, String keyword, String workType);
 
+    Map<String, Object> listRecentWorks(Long userId, int pageNum, int pageSize);
+
     /**
      * 工作台作品统计（A1 工作台首页统计卡片）
      *

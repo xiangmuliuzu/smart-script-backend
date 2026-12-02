@@ -35,7 +35,11 @@
                   WHERE p.user_id = #{userId} AND p.channel = 'INBOX' AND p.type = 'SYSTEM'
                     AND p.enabled = 0 AND n.create_time >= COALESCE(p.update_time, p.create_time))
         ) inbox
-        <if test="type != null and type != ''">WHERE inbox.type = #{type}</if>
+        <choose>
+            <when test="type == 'TRADE_NOTICES'">WHERE (inbox.type = 'TRANSACTION' OR inbox.business_type IN ('ORDER', 'INQUIRY', 'CONTRACT', 'TRADE', 'QUOTE'))</when>
+            <when test="type == 'RIGHTS_NOTICES'">WHERE (inbox.type IN ('COPYRIGHT', 'SEAL') OR inbox.business_type IN ('COPYRIGHT', 'SEAL', 'COPYRIGHT_APPLY', 'COPYRIGHT_CERT'))</when>
+            <when test="type != null and type != ''">WHERE inbox.type = #{type}</when>
+        </choose>
         ORDER BY inbox.created_at DESC, inbox.source DESC, inbox.message_id DESC
     </select>
     <select id="countUnreadAnnouncements" resultType="int">
