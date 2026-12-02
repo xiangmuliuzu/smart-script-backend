@@ -45,6 +45,15 @@ public interface IAppUserWorkService
     void updateWorkBase(Long userId, Long workId, String title, String summary, String cover,
             List<Integer> tagIds, BigDecimal price, String tradeType, Integer channelId, Integer duration);
 
+    /**
+     * 保存作品三档授权价格（非独家 / 独家 / 改编）。
+     *
+     * 三档必须同时提供；写入后 sys_work.price 同步为三档最低价，
+     * 兼容列表、榜单与旧详情展示。
+     */
+    void updateWorkPricing(Long userId, Long workId, BigDecimal priceNonExclusive,
+            BigDecimal priceExclusive, BigDecimal priceAdaptation);
+
     default void updateWorkBase(Long userId, Long workId, String title, String summary, String cover,
             List<Integer> tagIds, BigDecimal price, String tradeType, Integer channelId)
     {

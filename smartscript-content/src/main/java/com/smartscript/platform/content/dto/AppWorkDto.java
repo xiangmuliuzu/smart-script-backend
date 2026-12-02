@@ -51,8 +51,17 @@ public class AppWorkDto
     /** 简介 */
     private String summary;
 
-    /** 价格 */
+    /** 价格（三档定价时同步为最低价，兼容列表/旧数据） */
     private BigDecimal price;
+
+    /** 非独家授权价格 */
+    private BigDecimal priceNonExclusive;
+
+    /** 独家授权价格 */
+    private BigDecimal priceExclusive;
+
+    /** 改编授权价格 */
+    private BigDecimal priceAdaptation;
 
     /** 交易类型 */
     private String tradeType;
@@ -265,6 +274,36 @@ public class AppWorkDto
     public void setPrice(BigDecimal price)
     {
         this.price = price;
+    }
+
+    public BigDecimal getPriceNonExclusive()
+    {
+        return priceNonExclusive;
+    }
+
+    public void setPriceNonExclusive(BigDecimal priceNonExclusive)
+    {
+        this.priceNonExclusive = priceNonExclusive;
+    }
+
+    public BigDecimal getPriceExclusive()
+    {
+        return priceExclusive;
+    }
+
+    public void setPriceExclusive(BigDecimal priceExclusive)
+    {
+        this.priceExclusive = priceExclusive;
+    }
+
+    public BigDecimal getPriceAdaptation()
+    {
+        return priceAdaptation;
+    }
+
+    public void setPriceAdaptation(BigDecimal priceAdaptation)
+    {
+        this.priceAdaptation = priceAdaptation;
     }
 
     public String getTradeType()

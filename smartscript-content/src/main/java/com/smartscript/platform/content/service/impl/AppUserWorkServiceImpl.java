@@ -187,6 +187,37 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
         }
     }
 
+    @Override
+    @Transactional
+    public void updateWorkPricing(Long userId, Long workId, BigDecimal priceNonExclusive,
+            BigDecimal priceExclusive, BigDecimal priceAdaptation)
+    {
+        requireOwnWork(userId, workId);
+        requireEditable(workId, userId);
+        if (priceNonExclusive == null || priceExclusive == null || priceAdaptation == null)
+        {
+            throw new IllegalArgumentException("请填写非独家、独家、改编三种授权方式的价格");
+        }
+        for (BigDecimal value : List.of(priceNonExclusive, priceExclusive, priceAdaptation))
+        {
+            if (value.signum() < 0 || value.scale() > 2
+                    || value.compareTo(new BigDecimal("9999999999.99")) > 0)
+            {
+                throw new IllegalArgumentException("授权价格须为 0 到 9999999999.99，最多两位小数");
+            }
+        }
+        SysWork update = new SysWork();
+        update.setWorkId(workId);
+        update.setPriceNonExclusive(priceNonExclusive);
+        update.setPriceExclusive(priceExclusive);
+        update.setPriceAdaptation(priceAdaptation);
+        // 兼容列表/榜单/旧详情：主价格始终取三档最低价
+        update.setPrice(priceNonExclusive.min(priceExclusive).min(priceAdaptation));
+        update.setUpdateBy(String.valueOf(userId));
+        update.setUpdateTime(new Date());
+        workMapper.updateWorkBaseInfo(update);
+    }
+
     /**
      * 全量覆盖作品标签：主分类 1 + 主题 2 + 角色 2 + 情节 2（最多 7 个）。
      *

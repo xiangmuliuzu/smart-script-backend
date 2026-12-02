@@ -153,6 +153,15 @@ public class AppUserWorkController
                     str(body.get("cover")), integerList(body.get("tagIds")), decimal(body.get("price")),
                     str(body.get("tradeType")), integer(body.get("channelId")),
                     AppRequestNumbers.positiveInt(body.get("duration"), "单集时长（秒）"));
+            // 三档授权价格独立保存：任一下发时校验三档齐全，并把 price 同步为最低价
+            BigDecimal priceNonExclusive = decimal(body.get("priceNonExclusive"));
+            BigDecimal priceExclusive = decimal(body.get("priceExclusive"));
+            BigDecimal priceAdaptation = decimal(body.get("priceAdaptation"));
+            if (priceNonExclusive != null || priceExclusive != null || priceAdaptation != null)
+            {
+                userWorkService.updateWorkPricing(userId, workId,
+                        priceNonExclusive, priceExclusive, priceAdaptation);
+            }
             return AppApiResponse.ok();
         }
         catch (IllegalArgumentException e)
