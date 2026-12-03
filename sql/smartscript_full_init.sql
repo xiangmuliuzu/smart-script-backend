@@ -1641,6 +1641,9 @@ CREATE TABLE IF NOT EXISTS `sys_work` (
   `length_type` varchar(20) COLLATE utf8mb4_general_ci NOT NULL,
   `summary` text COLLATE utf8mb4_general_ci,
   `price` decimal(12,2) NOT NULL,
+  `price_non_exclusive` decimal(12,2) DEFAULT NULL COMMENT '非独家授权价格',
+  `price_exclusive` decimal(12,2) DEFAULT NULL COMMENT '独家授权价格',
+  `price_adaptation` decimal(12,2) DEFAULT NULL COMMENT '改编授权价格',
   `trade_type` varchar(20) COLLATE utf8mb4_general_ci DEFAULT NULL,
   `trade_enabled` tinyint NOT NULL,
   `negotiable_min` decimal(12,2) DEFAULT NULL,
@@ -2932,6 +2935,7 @@ CREATE TABLE IF NOT EXISTS `sys_ai_channel` (
   `channel_id` bigint NOT NULL AUTO_INCREMENT COMMENT '渠道ID',
   `channel_name` varchar(50) COLLATE utf8mb4_general_ci NOT NULL COMMENT '渠道名称（唯一）',
   `provider` varchar(30) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'openai-compatible' COMMENT '服务商（预留）',
+  `channel_type` varchar(10) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'text' COMMENT '渠道用途：text生文 image生图',
   `base_url` varchar(200) COLLATE utf8mb4_general_ci NOT NULL COMMENT 'API 基址',
   `api_key` varchar(200) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '接口密钥（可空，空时不参与调用路由）',
   `models` varchar(500) COLLATE utf8mb4_general_ci NOT NULL COMMENT '可用模型列表（逗号分隔）',
@@ -3238,7 +3242,9 @@ CREATE TABLE IF NOT EXISTS `sys_contract` (
   `buyer_sign_status` tinyint NOT NULL,
   `seller_sign_status` tinyint NOT NULL,
   `buyer_sign_time` datetime DEFAULT NULL,
+  `buyer_sign_content_version` int DEFAULT NULL COMMENT '买方签署时锚定的 content_version',
   `seller_sign_time` datetime DEFAULT NULL,
+  `seller_sign_content_version` int DEFAULT NULL COMMENT '卖方签署时锚定的 content_version',
   `status` varchar(20) COLLATE utf8mb4_general_ci NOT NULL,
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -3257,10 +3263,26 @@ CREATE TABLE IF NOT EXISTS `sys_contract` (
   `source_pdf_url` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '上传合同PDF文件URL',
   `pdf_page_count` int DEFAULT NULL COMMENT '上传PDF页数',
   `clauses_text` text COLLATE utf8mb4_general_ci COMMENT '可编辑的正文条款纯文本(null=模板默认)',
+  `content_version` int NOT NULL DEFAULT '0' COMMENT '条款内容代际：内容修改写路径递增，签署锚定用',
   PRIMARY KEY (`contract_id`) USING BTREE,
   UNIQUE KEY `uk_contract_no` (`contract_no`) USING BTREE,
   KEY `idx_order_id` (`order_id`) USING BTREE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci ROW_FORMAT=DYNAMIC COMMENT='电子合同表';
+
+CREATE TABLE IF NOT EXISTS `sys_contract_revision` (
+  `revision_id` bigint NOT NULL AUTO_INCREMENT,
+  `contract_id` bigint NOT NULL,
+  `content_version` int NOT NULL COMMENT '本次修改生效后的版本号',
+  `prev_version` int NOT NULL COMMENT '修改前的版本号',
+  `source` varchar(20) NOT NULL COMMENT 'clauses_edit/upload_pdf/switch_template/admin_update',
+  `clauses_text` longtext COLLATE utf8mb4_general_ci COMMENT '生效后条款文本快照',
+  `contract_content` longtext COLLATE utf8mb4_general_ci COMMENT '生效后正文HTML快照(uploaded件为空)',
+  `operator_id` bigint DEFAULT NULL COMMENT '操作用户ID(管理端为空)',
+  `operator_role` varchar(10) DEFAULT NULL COMMENT 'buyer/seller/admin',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`revision_id`) USING BTREE,
+  UNIQUE KEY `uk_contract_version` (`contract_id`, `content_version`) USING BTREE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci ROW_FORMAT=DYNAMIC COMMENT='合同条款修订历史（每次内容bump留一行快照）';
 
 CREATE TABLE IF NOT EXISTS `sys_contract_event` (
   `event_id` bigint NOT NULL AUTO_INCREMENT,

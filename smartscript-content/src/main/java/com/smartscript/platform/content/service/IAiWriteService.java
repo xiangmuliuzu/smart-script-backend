@@ -149,13 +149,19 @@ public interface IAiWriteService
     /**
      * 用户端可选模型列表（E 模块）
      *
-     * 返回全部启用渠道的 {channelId, channelName, provider, models, defaultModel}
+     * 返回全部启用**生文**渠道的 {channelId, channelName, provider, models, defaultModel}
      * （不含 apiKey），供 PC/App 端「模型选择」下拉使用；调用时把选中的模型名
      * 随请求体 model 字段上传，后端按模型路由到对应渠道。
      *
      * @return 渠道 + 模型列表
      */
     public List<Map<String, Object>> listEnabledModels();
+
+    /**
+     * 按用途筛选的可选模型列表：channelType = text / image / 空（全部）。
+     * 生文功能（大纲、正文等）的模型下拉必须只取 text，避免生图渠道混入。
+     */
+    public List<Map<String, Object>> listEnabledModels(String channelType);
 
     /**
      * 本章摘要 + 台账回写（方案 2：正文定稿后单独一次 AI 调用）。

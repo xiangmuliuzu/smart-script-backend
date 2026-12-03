@@ -55,6 +55,7 @@ public class AppTradeOrderController
             @RequestParam String role,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String keyword,
+            @RequestParam(defaultValue = "false") boolean todoOnly,
             @RequestParam(defaultValue = "1") int pageNum,
             @RequestParam(defaultValue = "10") int pageSize)
     {
@@ -78,6 +79,10 @@ public class AppTradeOrderController
         {
             query.setStatus(status);
         }
+        if (todoOnly)
+        {
+            query.getParams().put("todoOnly", true);
+        }
         if (keyword != null && !keyword.isEmpty())
         {
             query.setKeyword(keyword.trim());
@@ -96,6 +101,16 @@ public class AppTradeOrderController
         result.put("total", pageInfo.getTotal());
         result.put("rows", rows);
         return AppApiResponse.ok(result);
+    }
+
+    @GetMapping("/activity")
+    public AppApiResponse<Map<String, Object>> activity(@RequestParam(defaultValue = "1") int pageNum,
+            @RequestParam(defaultValue = "10") int pageSize)
+    {
+        Long userId = currentUserId();
+        PageHelper.startPage(Math.max(1, pageNum), Math.max(1, Math.min(100, pageSize)));
+        List<Map<String, Object>> rows = orderService.selectBuyerActivity(userId);
+        return AppApiResponse.ok(Map.of("total", new PageInfo<>(rows).getTotal(), "rows", rows));
     }
 
     /**

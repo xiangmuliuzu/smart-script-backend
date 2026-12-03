@@ -44,6 +44,7 @@ public class AiChannelServiceImpl implements IAiChannelService
         {
             throw new IllegalArgumentException("渠道名称已存在: " + channel.getChannelName());
         }
+        channel.setChannelType(normalizeType(channel.getChannelType(), true));
         // 表单不再填默认模型：为空或不在模型列表时取列表第一个，保证调用有模型可用
         String dm = channel.getDefaultModel();
         if (dm == null || dm.isBlank() || !containsModel(channel.getModels(), dm.trim()))
@@ -61,6 +62,10 @@ public class AiChannelServiceImpl implements IAiChannelService
         if (hit != null)
         {
             throw new IllegalArgumentException("渠道名称已存在: " + channel.getChannelName());
+        }
+        if (channel.getChannelType() != null && !channel.getChannelType().isBlank())
+        {
+            channel.setChannelType(normalizeType(channel.getChannelType(), false));
         }
         AiChannel exist = aiChannelMapper.selectChannelById(channel.getChannelId());
         String models = (channel.getModels() != null && !channel.getModels().isBlank())
@@ -90,7 +95,13 @@ public class AiChannelServiceImpl implements IAiChannelService
     @Override
     public List<AiChannel> selectEnabledChannelList()
     {
-        return aiChannelMapper.selectEnabledChannelList();
+        return aiChannelMapper.selectEnabledChannelList(AiChannel.TYPE_TEXT);
+    }
+
+    @Override
+    public List<AiChannel> selectEnabledChannelList(String channelType)
+    {
+        return aiChannelMapper.selectEnabledChannelList(blankToNull(channelType));
     }
 
     @Override
@@ -153,6 +164,10 @@ public class AiChannelServiceImpl implements IAiChannelService
         {
             throw new IllegalArgumentException("只能把启用的渠道设为默认");
         }
+        if (AiChannel.TYPE_IMAGE.equals(channelTypeOrDefault(channel)))
+        {
+            throw new IllegalArgumentException("生图渠道不能设为生文默认模型");
+        }
         String target = model == null ? "" : model.trim();
         if (target.isEmpty())
         {
@@ -169,9 +184,16 @@ public class AiChannelServiceImpl implements IAiChannelService
     @Override
     public List<Map<String, Object>> listEnabledModels()
     {
+        return listEnabledModels(AiChannel.TYPE_TEXT);
+    }
+
+    @Override
+    public List<Map<String, Object>> listEnabledModels(String channelType)
+    {
+        // 全站默认只在生文渠道中判定，列表带 image 时也不影响标注
         AiChannel defaultChannel = resolveDefaultChannel();
         List<Map<String, Object>> result = new ArrayList<>();
-        for (AiChannel channel : selectEnabledChannelList())
+        for (AiChannel channel : selectEnabledChannelList(channelType))
         {
             boolean isDefault = defaultChannel != null
                     && channel.getChannelId().equals(defaultChannel.getChannelId());
@@ -179,6 +201,7 @@ public class AiChannelServiceImpl implements IAiChannelService
             row.put("channelId", channel.getChannelId());
             row.put("channelName", channel.getChannelName());
             row.put("provider", channel.getProvider());
+            row.put("channelType", channelTypeOrDefault(channel));
             row.put("models", splitModels(channel.getModels()));
             // 只给全站默认渠道下发默认模型，用户端据此只标注一个「（默认）」
             row.put("defaultModel", isDefault ? channel.getDefaultModel() : "");
@@ -186,6 +209,38 @@ public class AiChannelServiceImpl implements IAiChannelService
             result.add(row);
         }
         return result;
+    }
+
+    /** 渠道用途规范化：仅 text/image；新增未填默认 text，修改传非法值报错 */
+    private static String normalizeType(String channelType, boolean defaultOnBlank)
+    {
+        String t = channelType == null ? "" : channelType.trim().toLowerCase();
+        if (t.isEmpty())
+        {
+            if (defaultOnBlank)
+            {
+                return AiChannel.TYPE_TEXT;
+            }
+            throw new IllegalArgumentException("渠道用途只能是 text（生文）或 image（生图）");
+        }
+        if (!AiChannel.TYPE_TEXT.equals(t) && !AiChannel.TYPE_IMAGE.equals(t))
+        {
+            throw new IllegalArgumentException("渠道用途只能是 text（生文）或 image（生图）");
+        }
+        return t;
+    }
+
+    /** 存量库行 channel_type 为空时按生文兜底 */
+    private static String channelTypeOrDefault(AiChannel channel)
+    {
+        String t = channel.getChannelType();
+        return t == null || t.isBlank() ? AiChannel.TYPE_TEXT : t;
+    }
+
+    /** 空串归一为 null（mapper 判空即不过滤） */
+    private static String blankToNull(String value)
+    {
+        return value == null || value.isBlank() ? null : value.trim().toLowerCase();
     }
 
     /** 模型列表第一个（空列表返回 null） */

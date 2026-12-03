@@ -3,6 +3,7 @@ package com.smartscript.platform.trade.service;
 import java.math.BigDecimal;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -67,6 +68,10 @@ public class TradeOrderService
     @Autowired
     private TradeNotifyService notifyService;
 
+    /** 合同被订单动作连带作废时，向双方在线合同页推 status_changed 帧。 */
+    @Autowired
+    private com.ruoyi.framework.realtime.RealtimePushService realtimePush;
+
     /** 版权交割：付款进入交割中后建单；确认收货前校验材料。 */
     @Autowired
     @Lazy
@@ -75,6 +80,11 @@ public class TradeOrderService
     public List<SysOrder> selectOrderList(SysOrder order)
     {
         return orderMapper.selectOrderList(order);
+    }
+
+    public List<Map<String, Object>> selectBuyerActivity(Long buyerId)
+    {
+        return orderMapper.selectBuyerActivity(buyerId);
     }
 
     public SysOrder selectOrderById(Long orderId)
@@ -389,9 +399,18 @@ public class TradeOrderService
             throw new RuntimeException("订单状态已变化，请刷新后重试");
         }
 
-        // 连带作废尚未签满的合同（pending/partial_signed），彻底切断后续签署驱动订单的回退路径
+        // 连带作废尚未签满的合同（pending/partial_signed），彻底切断后续签署驱动订单的回退路径；
+        // 作废后向双方在线合同页推 status_changed，正在浏览/签署/编辑的页面即时弹窗锁定
+        List<Long> voidedContractIds = jdbc.queryForList(
+                "SELECT contract_id FROM sys_contract WHERE order_id = ? AND status IN ('pending', 'partial_signed')",
+                Long.class, orderId);
         jdbc.update("UPDATE sys_contract SET status = 'cancelled', update_time = NOW() "
                 + "WHERE order_id = ? AND status IN ('pending', 'partial_signed')", orderId);
+        for (Long voidedId : voidedContractIds)
+        {
+            realtimePush.pushContractEventAfterCommit("status_changed", voidedId, orderId, null,
+                    operatorId, java.util.Arrays.asList(order.getBuyerId(), order.getSellerId()));
+        }
 
         SysOrderStatusLog log = new SysOrderStatusLog();
         log.setOrderId(orderId);

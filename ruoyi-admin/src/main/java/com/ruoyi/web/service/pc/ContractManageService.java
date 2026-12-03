@@ -25,7 +25,7 @@ public class ContractManageService {
             + "c.seller_sign_time AS sellerSignTime, c.buyer_signature_image AS buyerSignatureImage, "
             + "c.buyer_seal_image AS buyerSealImage, c.seller_signature_image AS sellerSignatureImage, "
             + "c.seller_seal_image AS sellerSealImage, c.signed_pdf_url AS signedPdfUrl, "
-            + "c.status AS status, c.contract_content AS content, "
+            + "c.status AS status, c.contract_content AS content, c.content_version AS contentVersion, "
             + "w.title AS workTitle, DATE_FORMAT(c.created_at, '%Y-%m-%d %H:%i:%s') AS createdAt "
             + "FROM sys_contract c JOIN sys_order o ON o.order_id = c.order_id "
             + "LEFT JOIN sys_user ub ON ub.user_id = c.buyer_id LEFT JOIN sys_user us ON us.user_id = c.seller_id "
@@ -36,10 +36,33 @@ public class ContractManageService {
 
     private final JdbcTemplate jdbc;
     private final TradeContractService tradeContractService;
+    private final com.ruoyi.framework.realtime.RealtimePushService realtimePush;
 
-    public ContractManageService(JdbcTemplate jdbc, TradeContractService tradeContractService) {
+    public ContractManageService(JdbcTemplate jdbc, TradeContractService tradeContractService,
+            com.ruoyi.framework.realtime.RealtimePushService realtimePush) {
         this.jdbc = jdbc;
         this.tradeContractService = tradeContractService;
+        this.realtimePush = realtimePush;
+    }
+
+    /** 合同并发事件帧：向双方在线合同页提示内容/状态已变化（admin 链路同样接入）。 */
+    private void pushContractEvent(String action, Long contractId, Long orderId, Integer contentVersion,
+            Map<String, Object> partyRow) {
+        try {
+            java.util.List<Long> targets = new java.util.ArrayList<>();
+            Object buyerId = partyRow.get("buyerId");
+            Object sellerId = partyRow.get("sellerId");
+            if (buyerId instanceof Number n) {
+                targets.add(n.longValue());
+            }
+            if (sellerId instanceof Number n && !targets.contains(n.longValue())) {
+                targets.add(n.longValue());
+            }
+            // 管理端触发：操作人是后台账号而非合同双方，双方页面都应弹窗提示
+            realtimePush.pushContractEventAfterCommit(action, contractId, orderId, contentVersion, null, targets);
+        } catch (Exception e) {
+            log.warn("合同 {} 事件帧投递失败（action={}）", contractId, action, e);
+        }
     }
 
     public long count(String status, String keyword) {
@@ -143,6 +166,7 @@ public class ContractManageService {
         }
         String signedColumn = "buyer".equals(party) ? "buyer_sign_status" : "seller_sign_status";
         String timeColumn = "buyer".equals(party) ? "buyer_sign_time" : "seller_sign_time";
+        String versionColumn = "buyer".equals(party) ? "buyer_sign_content_version" : "seller_sign_content_version";
         if (number(contract.get("buyerSignStatus")) == 1 && "buyer".equals(party)
                 || number(contract.get("sellerSignStatus")) == 1 && "seller".equals(party)) {
             throw new IllegalStateException("该方已登记签署");
@@ -151,10 +175,13 @@ public class ContractManageService {
         boolean sellerSigned = number(contract.get("sellerSignStatus")) == 1 || "seller".equals(party);
         String nextStatus = buyerSigned && sellerSigned ? "completed" : "partial_signed";
         int changed = jdbc.update("UPDATE sys_contract SET " + signedColumn + " = 1, " + timeColumn
-                        + " = NOW(), status = ?, update_by = ?, update_time = NOW() "
+                        + " = NOW(), " + versionColumn + " = ?, status = ?, update_by = ?, update_time = NOW() "
                         + "WHERE contract_id = ? AND status IN ('pending', 'partial_signed') AND " + signedColumn + " = 0",
-                nextStatus, SecurityUtils.getUsername(), contractId);
+                number(contract.get("contentVersion")), nextStatus, SecurityUtils.getUsername(), contractId);
         requireChanged(changed, "合同状态已变化，请刷新后重试");
+        pushContractEvent("completed".equals(nextStatus) ? "completed" : "signed_by_party",
+                contractId, ((Number) contract.get("orderId")).longValue(),
+                number(contract.get("contentVersion")), contract);
         logContractEvent(contractId, currentStatus, nextStatus, "登记" + ("buyer".equals(party) ? "买方" : "卖方") + "签署");
         // 双方签齐后同步生成最终 PDF（与 APP 端签署行为对齐，否则 signed_pdf_url 永远为空）；
         // 生成失败不影响签署登记事务，可由管理端「重建PDF」补偿
@@ -172,6 +199,10 @@ public class ContractManageService {
         int updated = jdbc.update("UPDATE sys_contract SET status = 'archived', update_by = ?, update_time = NOW() "
                 + "WHERE contract_id = ? AND status = 'completed'", SecurityUtils.getUsername(), contractId);
         requireChanged(updated, "仅已完成合同可以归档");
+        Map<String, Object> parties = jdbc.queryForMap(
+                "SELECT order_id AS orderId, buyer_id AS buyerId, seller_id AS sellerId FROM sys_contract WHERE contract_id = ?",
+                contractId);
+        pushContractEvent("status_changed", contractId, ((Number) parties.get("orderId")).longValue(), null, parties);
         logContractEvent(contractId, "completed", "archived", "合同归档");
     }
 
@@ -190,6 +221,7 @@ public class ContractManageService {
         int orderUpdated = jdbc.update("UPDATE sys_order SET contract_id = NULL, update_by = ?, update_time = NOW() "
                 + "WHERE order_id = ? AND contract_id = ?", SecurityUtils.getUsername(), orderId, contractId);
         requireChanged(orderUpdated, "关联订单不存在或合同关联已变化");
+        pushContractEvent("status_changed", contractId, orderId, number(contract.get("contentVersion")), contract);
         logContractEvent(contractId, status, "cancelled", "合同作废");
     }
 
@@ -238,15 +270,22 @@ public class ContractManageService {
                         toAmount(order.get("amount")), String.valueOf(order.get("licenseType")), templateId);
                 
         int updated = jdbc.update("UPDATE sys_contract SET contract_type = ?, template_id = ?, amount = ?, contract_content = ?, "
-                + "update_by = ?, update_time = NOW() WHERE contract_id = ? AND status = 'pending'",
+                + "content_version = content_version + 1, update_by = ?, update_time = NOW() WHERE contract_id = ? AND status = 'pending'",
                 contractType, templateId, amount, html, SecurityUtils.getUsername(), contractId);
         requireChanged(updated, "合同状态已变化或不满足编辑条件");
+        int prevVersion = number(contract.get("contentVersion"));
+        jdbc.update("INSERT INTO sys_contract_revision (contract_id, content_version, prev_version, source, "
+                + "clauses_text, contract_content, operator_id, operator_role, created_at) "
+                + "VALUES (?, ?, ?, 'admin_update', NULL, ?, NULL, 'admin', NOW())",
+                contractId, prevVersion + 1, prevVersion, html);
+        pushContractEvent("content_updated", contractId, orderId, prevVersion + 1, order);
         logContractEvent(contractId, status, status, "合同编辑");
     }
 
     private Map<String, Object> lockContract(Long contractId) {
         try {
             return jdbc.queryForMap("SELECT contract_id AS contractId, contract_no AS contractNo, order_id AS orderId, status, "
+                    + "buyer_id AS buyerId, seller_id AS sellerId, content_version AS contentVersion, "
                     + "buyer_sign_status AS buyerSignStatus, seller_sign_status AS sellerSignStatus "
                     + "FROM sys_contract WHERE contract_id = ? FOR UPDATE", contractId);
         } catch (org.springframework.dao.EmptyResultDataAccessException e) {

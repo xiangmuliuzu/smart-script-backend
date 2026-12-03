@@ -949,6 +949,12 @@ public class AiWriteServiceImpl implements IAiWriteService
         return aiChannelService.listEnabledModels();
     }
 
+    @Override
+    public List<Map<String, Object>> listEnabledModels(String channelType)
+    {
+        return aiChannelService.listEnabledModels(channelType);
+    }
+
     /**
      * 本章摘要 + 台账回写（方案 2）：正文定稿后单独一次非流式调用，
      * 读本集正文产出「本章摘要 + 七类台账更新后的完整文本」，

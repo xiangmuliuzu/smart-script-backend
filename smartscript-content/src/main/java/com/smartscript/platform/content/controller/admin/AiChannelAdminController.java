@@ -25,7 +25,8 @@ import com.smartscript.platform.content.service.IAiChannelService;
  * 「AI 创作 Skill 和模型配置」页「AI 渠道 / 模型配置」tab。
  *
  * 路由前缀 /api/v1/admin/content/ai-channel。
- * 入参（JSON）：channelName 必填、baseUrl 必填、models 必填；默认模型不在渠道表单里填写，
+ * 入参（JSON）：channelName 必填、baseUrl 必填、models 必填；channelType 选填
+ * （text 生文 / image 生图，新增缺省 text，传其它值报 400）；默认模型不在渠道表单里填写，
  * 由「默认模型设置」按钮统一设置全站默认（POST /default-model），渠道内默认模型自动取模型列表第一个；
  * apiKey 可空（空时该渠道不参与调用路由，调用回退默认环境配置）。
  *
@@ -58,6 +59,8 @@ public class AiChannelAdminController extends BaseController
      * 与正式调用不同，上游非 2xx 时不统一包装成「服务不可用」，
      * 而是原样返回状态码与响应体，便于管理员定位问题（账号池耗尽 / 密钥无效 / 模型不存在）。
      *
+     * 生图渠道（channel_type=image）不支持对话性测试，直接返回明确提示。
+     *
      * @param body {"channelId": 7, "model": "可选，默认取渠道 defaultModel"}
      */
     @PostMapping("/test")
@@ -84,6 +87,10 @@ public class AiChannelAdminController extends BaseController
         }
         String model = body.get("model") == null ? channel.getDefaultModel()
                 : String.valueOf(body.get("model")).trim();
+        if (AiChannel.TYPE_IMAGE.equals(channel.getChannelType()))
+        {
+            return AjaxResult.error("生图渠道不支持对话性测试");
+        }
         try
         {
             return AjaxResult.success(aiServiceClient.testChannel(channel.getBaseUrl(), channel.getApiKey(), model));
@@ -204,7 +211,7 @@ public class AiChannelAdminController extends BaseController
         return AjaxResult.success();
     }
 
-    /** 校验：名称 / 基址 / 模型列表必填（默认模型不再由表单填写，由服务层自动取列表第一个） */
+    /** 校验：名称 / 基址 / 模型列表必填，用途只允许 text/image（默认模型由服务层自动取列表第一个） */
     private String validate(AiChannel channel)
     {
         if (channel == null)
@@ -223,6 +230,12 @@ public class AiChannelAdminController extends BaseController
         if (models == null || models.isBlank())
         {
             return "模型列表不能为空";
+        }
+        String type = channel.getChannelType();
+        if (type != null && !type.isBlank()
+                && !AiChannel.TYPE_TEXT.equals(type.trim()) && !AiChannel.TYPE_IMAGE.equals(type.trim()))
+        {
+            return "渠道用途只能是 text（生文）或 image（生图）";
         }
         return null;
     }

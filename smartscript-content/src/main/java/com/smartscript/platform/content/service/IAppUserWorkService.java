@@ -45,6 +45,15 @@ public interface IAppUserWorkService
     void updateWorkBase(Long userId, Long workId, String title, String summary, String cover,
             List<Integer> tagIds, BigDecimal price, String tradeType, Integer channelId, Integer duration);
 
+    /**
+     * 保存作品三档授权价格（非独家 / 独家 / 改编）。
+     *
+     * 三档必须同时提供；写入后 sys_work.price 同步为三档最低价，
+     * 兼容列表、榜单与旧详情展示。
+     */
+    void updateWorkPricing(Long userId, Long workId, BigDecimal priceNonExclusive,
+            BigDecimal priceExclusive, BigDecimal priceAdaptation);
+
     default void updateWorkBase(Long userId, Long workId, String title, String summary, String cover,
             List<Integer> tagIds, BigDecimal price, String tradeType, Integer channelId)
     {
@@ -171,6 +180,8 @@ public interface IAppUserWorkService
      * @return 作品列表（含派生 status、分类名、审核意见摘要、创建/更新时间），按更新时间倒序
      */
     List<Map<String, Object>> listWorks(Long userId, String statusFilter, String keyword, String workType);
+
+    Map<String, Object> listRecentWorks(Long userId, int pageNum, int pageSize);
 
     /**
      * 工作台作品统计（A1 工作台首页统计卡片）

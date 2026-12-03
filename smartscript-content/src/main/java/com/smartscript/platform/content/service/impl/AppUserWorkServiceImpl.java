@@ -7,6 +7,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import com.github.pagehelper.PageHelper;
+import com.github.pagehelper.PageInfo;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -185,6 +187,37 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
         {
             replaceWorkTags(userId, workId, tagIds);
         }
+    }
+
+    @Override
+    @Transactional
+    public void updateWorkPricing(Long userId, Long workId, BigDecimal priceNonExclusive,
+            BigDecimal priceExclusive, BigDecimal priceAdaptation)
+    {
+        requireOwnWork(userId, workId);
+        requireEditable(workId, userId);
+        if (priceNonExclusive == null || priceExclusive == null || priceAdaptation == null)
+        {
+            throw new IllegalArgumentException("请填写非独家、独家、改编三种授权方式的价格");
+        }
+        for (BigDecimal value : List.of(priceNonExclusive, priceExclusive, priceAdaptation))
+        {
+            if (value.signum() < 0 || value.scale() > 2
+                    || value.compareTo(new BigDecimal("9999999999.99")) > 0)
+            {
+                throw new IllegalArgumentException("授权价格须为 0 到 9999999999.99，最多两位小数");
+            }
+        }
+        SysWork update = new SysWork();
+        update.setWorkId(workId);
+        update.setPriceNonExclusive(priceNonExclusive);
+        update.setPriceExclusive(priceExclusive);
+        update.setPriceAdaptation(priceAdaptation);
+        // 兼容列表/榜单/旧详情：主价格始终取三档最低价
+        update.setPrice(priceNonExclusive.min(priceExclusive).min(priceAdaptation));
+        update.setUpdateBy(String.valueOf(userId));
+        update.setUpdateTime(new Date());
+        workMapper.updateWorkBaseInfo(update);
     }
 
     /**
@@ -554,6 +587,22 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
             result.add(toListItem(work, derived, latest));
         }
         return result;
+    }
+
+    @Override
+    public Map<String, Object> listRecentWorks(Long userId, int pageNum, int pageSize)
+    {
+        PageHelper.startPage(Math.max(1, pageNum), Math.max(1, Math.min(100, pageSize)));
+        List<SysWork> works = workMapper.selectWorkListByAuthor(userId);
+        long total = new PageInfo<>(works).getTotal();
+        if (works.isEmpty()) return Map.of("total", total, "list", List.of());
+
+        Map<Long, SysWorkReviewRecord> latestByWork = latestRecordsByWork(works);
+        var rows = works.stream().map(work -> {
+            var latest = latestByWork.get(work.getWorkId());
+            return toListItem(work, deriveStatus(latest), latest);
+        }).toList();
+        return Map.of("total", total, "list", rows);
     }
 
     @Override

@@ -2,6 +2,7 @@ package com.smartscript.platform.trade.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ruoyi.framework.realtime.RealtimePushService;
 import com.ruoyi.framework.storage.ProfileAccessSigner;
 import com.ruoyi.framework.storage.ProfileStorageService;
 import com.ruoyi.common.utils.SecurityUtils;
@@ -64,6 +65,9 @@ public class TradeContractService
             + "c.source_type AS sourceType, c.source_pdf_url AS sourcePdfUrl, c.pdf_page_count AS pageCount, "
             + "c.buyer_sign_pos AS buyerSignPos, c.seller_sign_pos AS sellerSignPos, "
             + "c.status AS status, c.contract_content AS content, c.clauses_text AS clausesText, "
+            + "c.content_version AS contentVersion, "
+            + "c.buyer_sign_content_version AS buyerSignContentVersion, "
+            + "c.seller_sign_content_version AS sellerSignContentVersion, "
             + "w.title AS workTitle, o.license_type AS licenseType, "
             + "DATE_FORMAT(c.created_at, '%Y-%m-%d %H:%i:%s') AS createdAt "
             + "FROM sys_contract c JOIN sys_order o ON o.order_id = c.order_id "
@@ -90,7 +94,7 @@ public class TradeContractService
             + "c.buyer_sign_time AS buyerSignTime, c.seller_sign_time AS sellerSignTime, "
             + "c.signed_pdf_url AS signedPdfUrl, c.status AS status, "
             + "c.source_type AS sourceType, c.source_pdf_url AS sourcePdfUrl, c.pdf_page_count AS pageCount, "
-            + "c.template_id AS templateId, "
+            + "c.template_id AS templateId, c.content_version AS contentVersion, "
             + "w.title AS workTitle, w.cover AS workCover, o.license_type AS licenseType, "
             + "DATE_FORMAT(c.created_at, '%Y-%m-%d %H:%i:%s') AS createdAt "
             + CONTRACT_LIST_FROM;
@@ -119,6 +123,10 @@ public class TradeContractService
     /** 合同材料私有链接签发：地址带有效期与签名，避免匿名永久可读。 */
     @Autowired
     private ProfileAccessSigner accessSigner;
+
+    /** 合同并发事件 WS 帧出口（content_updated / signed_by_party / status_changed）。 */
+    @Autowired
+    private RealtimePushService realtimePush;
 
     /**
      * 按订单 ID 取合同详情。
@@ -311,12 +319,25 @@ public class TradeContractService
      */
     public Map<String, Object> sign(Long contractId, MultipartFile signatureImage, MultipartFile sealImage)
     {
-        return sign(contractId, signatureImage, sealImage, null);
+        return sign(contractId, signatureImage, sealImage, null, null);
     }
 
     @Transactional
     public Map<String, Object> sign(Long contractId, MultipartFile signatureImage, MultipartFile sealImage,
                                     String placementsJson)
+    {
+        return sign(contractId, signatureImage, sealImage, placementsJson, null);
+    }
+
+    /**
+     * 签署合同（携带签署人所见内容版本）。
+     *
+     * @param expectedVersion 签署人打开合同页时的 content_version（可空）；
+     *                        落后于库中版本即拒绝，杜绝「所见非所签」——对方修改后必须先重新查看。
+     */
+    @Transactional
+    public Map<String, Object> sign(Long contractId, MultipartFile signatureImage, MultipartFile sealImage,
+                                    String placementsJson, Integer expectedVersion)
     {
         // 至少传一个
         boolean hasSignature = signatureImage != null && !signatureImage.isEmpty();
@@ -330,7 +351,7 @@ public class TradeContractService
         Map<String, Object> contract = jdbc.queryForMap(
                 "SELECT contract_id AS contractId, order_id AS orderId, buyer_id AS buyerId, seller_id AS sellerId, "
                 + "buyer_sign_status AS buyerSignStatus, seller_sign_status AS sellerSignStatus, "
-                + "source_type AS sourceType, pdf_page_count AS pageCount, "
+                + "source_type AS sourceType, pdf_page_count AS pageCount, content_version AS contentVersion, "
                 + "status FROM sys_contract WHERE contract_id = ? FOR UPDATE", contractId);
 
         String currentStatus = String.valueOf(contract.get("status"));
@@ -363,6 +384,14 @@ public class TradeContractService
         if (currentSignStatus == 1)
         {
             throw new IllegalStateException("您已签署过该合同");
+        }
+
+        // 内容代际校验：签署人所见版本落后于库中版本＝期间被对方改过，禁止"所见非所签"，
+        // 必须重新打开查看最新条款后再签（前端据错误文案弹窗引导刷新）。
+        int currentVersion = versionOf(contract.get("contentVersion"));
+        if (expectedVersion != null && expectedVersion < currentVersion)
+        {
+            throw new IllegalStateException("合同内容已被对方修改，请重新查看最新合同后再签署");
         }
 
         // 实名前置：买卖双方均需已完成实名认证（APPROVED）方可签字盖章，
@@ -461,16 +490,18 @@ public class TradeContractService
         if ("buyer".equals(party))
         {
             changed = jdbc.update("UPDATE sys_contract SET buyer_sign_status = 1, buyer_sign_time = NOW(), "
+                    + "buyer_sign_content_version = ?, "
                     + "buyer_signature_image = ?, buyer_seal_image = ?, buyer_sign_pos = ?, update_time = NOW(), status = ? "
                     + "WHERE contract_id = ? AND buyer_sign_status = 0",
-                    signatureUrl, sealUrl, partyPos, newStatus, contractId);
+                    currentVersion, signatureUrl, sealUrl, partyPos, newStatus, contractId);
         }
         else
         {
             changed = jdbc.update("UPDATE sys_contract SET seller_sign_status = 1, seller_sign_time = NOW(), "
+                    + "seller_sign_content_version = ?, "
                     + "seller_signature_image = ?, seller_seal_image = ?, seller_sign_pos = ?, update_time = NOW(), status = ? "
                     + "WHERE contract_id = ? AND seller_sign_status = 0",
-                    signatureUrl, sealUrl, partyPos, newStatus, contractId);
+                    currentVersion, signatureUrl, sealUrl, partyPos, newStatus, contractId);
         }
         if (changed != 1)
         {
@@ -556,6 +587,7 @@ public class TradeContractService
             }
             notifyService.notifyContractCompleted(orderId, orderNo, workTitle, orderAmount,
                     displayName(sellerId, (String) contract.get("sellerName")), buyerId);
+            pushContractFrame("completed", contractId, orderId, currentVersion, buyerId, sellerId, currentUserId);
         }
         else
         {
@@ -564,6 +596,8 @@ public class TradeContractService
                     "buyer".equals(party) ? (String) contract.get("buyerName") : (String) contract.get("sellerName"));
             notifyService.notifyContractSignedByParty(contractId, orderId, orderNo, workTitle, orderAmount,
                     (String) contract.get("licenseType"), signerName, counterpartId);
+            // 单方签完：双方在线合同页即时联动（签署方锁定本人编辑入口，对方收到后编辑入口同样失效）
+            pushContractFrame("signed_by_party", contractId, orderId, currentVersion, buyerId, sellerId, currentUserId);
         }
 
         return getById(contractId);
@@ -882,6 +916,13 @@ public class TradeContractService
         return m;
     }
 
+    /** 兼容旧调用：不带版本校验的内容条款编辑。 */
+    @Transactional
+    public Map<String, Object> updateContractContent(Long contractId, String templateId, String clausesText)
+    {
+        return updateContractContent(contractId, templateId, clausesText, null);
+    }
+
     /**
      * 编辑合同正文条款（未进入签署时可改，任一方已签即锁定）。
      * <p>
@@ -889,14 +930,20 @@ public class TradeContractService
      * 门禁：status='pending' 且双方 sign_status=0，否则抛 IllegalStateException（锁定）；
      * 校验 templateId 属于平台模板集、clausesText 去空限长（富文本按净化后纯文本计字并附 HTML 体积上限）；
      * 以订单/合同的固定信息重渲染 HTML，CAS UPDATE（WHERE 再带锁定条件），命中 0 行按锁定报错。
+     * <p>
+     * 内容版本化：成功保存使 content_version + 1，并向 sys_contract_revision 落一行修订快照；
+     * 携带 expectedVersion（前端打开编辑页时看到的版本）时做 if-match，落后即拒绝，
+     * 防双方并发编辑静默互相覆盖；提交后向买卖双方在线合同页推 content_updated 帧。
      *
-     * @param contractId   合同 ID
-     * @param templateId   目标模板
-     * @param clausesText  编辑后的正文条款（富文本标记串或纯文本）
+     * @param contractId      合同 ID
+     * @param templateId      目标模板
+     * @param clausesText     编辑后的正文条款（富文本标记串或纯文本）
+     * @param expectedVersion 前端所见内容版本（可空；空则跳过 if-match）
      * @return 更新后的合同详情
      */
     @Transactional
-    public Map<String, Object> updateContractContent(Long contractId, String templateId, String clausesText)
+    public Map<String, Object> updateContractContent(Long contractId, String templateId, String clausesText,
+            Integer expectedVersion)
     {
         if (contractId == null)
         {
@@ -936,7 +983,7 @@ public class TradeContractService
         {
             lock = jdbc.queryForMap(
                     "SELECT buyer_id AS buyerId, seller_id AS sellerId, order_id AS orderId, status AS status, "
-                            + "source_type AS sourceType, "
+                            + "source_type AS sourceType, content_version AS contentVersion, "
                             + "buyer_sign_status AS buyerSignStatus, seller_sign_status AS sellerSignStatus "
                             + "FROM sys_contract WHERE contract_id = ? FOR UPDATE", contractId);
         }
@@ -962,6 +1009,11 @@ public class TradeContractService
         {
             throw new IllegalStateException("上传合同不支持在线编辑，请切回平台模板或重新上传");
         }
+        int currentVersion = versionOf(lock.get("contentVersion"));
+        if (expectedVersion != null && expectedVersion != currentVersion)
+        {
+            throw new IllegalStateException("合同内容已有新版本（对方已保存修改），请刷新查看最新条款后再编辑");
+        }
 
         // 取渲染所需固定信息区字段（订单号/作品/双方名/金额/许可类型）
         Map<String, Object> detail = jdbc.queryForMap(CONTRACT_SELECT + " WHERE c.contract_id = ?", contractId);
@@ -975,17 +1027,35 @@ public class TradeContractService
                 licenseType == null ? null : String.valueOf(licenseType),
                 templateId, text);
 
-        int updated = jdbc.update(
-                "UPDATE sys_contract SET template_id = ?, contract_type = ?, clauses_text = ?, contract_content = ?, "
-                        + "update_by = ?, update_time = NOW() "
-                        + "WHERE contract_id = ? AND status = 'pending' AND buyer_sign_status = 0 AND seller_sign_status = 0",
-                templateId, contractType, text, html, String.valueOf(currentUserId), contractId);
+        int updated;
+        if (expectedVersion != null)
+        {
+            updated = jdbc.update(
+                    "UPDATE sys_contract SET template_id = ?, contract_type = ?, clauses_text = ?, contract_content = ?, "
+                            + "content_version = content_version + 1, update_by = ?, update_time = NOW() "
+                            + "WHERE contract_id = ? AND status = 'pending' AND buyer_sign_status = 0 AND seller_sign_status = 0 "
+                            + "AND content_version = ?",
+                    templateId, contractType, text, html, String.valueOf(currentUserId), contractId, expectedVersion);
+        }
+        else
+        {
+            updated = jdbc.update(
+                    "UPDATE sys_contract SET template_id = ?, contract_type = ?, clauses_text = ?, contract_content = ?, "
+                            + "content_version = content_version + 1, update_by = ?, update_time = NOW() "
+                            + "WHERE contract_id = ? AND status = 'pending' AND buyer_sign_status = 0 AND seller_sign_status = 0",
+                    templateId, contractType, text, html, String.valueOf(currentUserId), contractId);
+        }
         if (updated == 0)
         {
             // 并发下已被对方签署，按锁定处理（回滚本次事务）
             throw new IllegalStateException("合同已进入签署，内容已锁定，不可修改");
         }
-        log.info("合同 {} 正文条款已更新，templateId={}，操作人={}", contractId, templateId, currentUserId);
+        recordRevision(contractId, currentVersion + 1, currentVersion, "clauses_edit", text, html,
+                currentUserId, roleOf(lock, currentUserId));
+        pushContractFrame("content_updated", contractId, toLong(lock.get("orderId")), currentVersion + 1,
+                toLong(lock.get("buyerId")), toLong(lock.get("sellerId")), currentUserId);
+        log.info("合同 {} 正文条款已更新，templateId={}，版本 {}→{}，操作人={}", contractId, templateId,
+                currentVersion, currentVersion + 1, currentUserId);
         return getById(contractId);
     }
 
@@ -1024,6 +1094,90 @@ public class TradeContractService
         }
     }
 
+    /** content_version 读取：null 安全，缺省 0。 */
+    private static int versionOf(Object value)
+    {
+        return value instanceof Number n ? n.intValue() : 0;
+    }
+
+    /** 操作人角色判定（修订留痕用）：买方 buyer / 卖方 seller，其余 admin。 */
+    private static String roleOf(Map<String, Object> lockRow, Long userId)
+    {
+        if (userId != null && userId.equals(toLong(lockRow.get("buyerId"))))
+        {
+            return "buyer";
+        }
+        if (userId != null && userId.equals(toLong(lockRow.get("sellerId"))))
+        {
+            return "seller";
+        }
+        return "admin";
+    }
+
+    /**
+     * 修订快照落库：每次内容 bump 记一行（唯一键 contract_id+content_version）。
+     * 留痕失败不阻断主流程——内容已改成功，历史缺行只是审计降级，记日志人工补。
+     */
+    private void recordRevision(Long contractId, int newVersion, int prevVersion, String source,
+            String clausesText, String contractContent, Long operatorId, String operatorRole)
+    {
+        try
+        {
+            jdbc.update("INSERT INTO sys_contract_revision (contract_id, content_version, prev_version, source, "
+                    + "clauses_text, contract_content, operator_id, operator_role, created_at) "
+                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())",
+                    contractId, newVersion, prevVersion, source, clausesText, contractContent,
+                    operatorId, operatorRole);
+        }
+        catch (Exception e)
+        {
+            log.error("合同 {} 修订快照写入失败（version={}）", contractId, newVersion, e);
+        }
+    }
+
+    /** 向合同双方在线页推事件帧（事务提交后投递）。 */
+    private void pushContractFrame(String action, Long contractId, Long orderId, Integer contentVersion,
+            Long buyerId, Long sellerId, Long operatorUserId)
+    {
+        List<Long> targets = new ArrayList<>();
+        if (buyerId != null)
+        {
+            targets.add(buyerId);
+        }
+        if (sellerId != null && !sellerId.equals(buyerId))
+        {
+            targets.add(sellerId);
+        }
+        realtimePush.pushContractEventAfterCommit(action, contractId, orderId, contentVersion, operatorUserId, targets);
+    }
+
+    /** 合同修订历史（倒序，最多 50 条，供"查看修改处"弹窗回查；仅买卖双方可见）。 */
+    public List<Map<String, Object>> listRevisions(Long contractId)
+    {
+        Long currentUserId = getCurrentUserId();
+        Map<String, Object> parties;
+        try
+        {
+            parties = jdbc.queryForMap(
+                    "SELECT buyer_id AS buyerId, seller_id AS sellerId FROM sys_contract WHERE contract_id = ?",
+                    contractId);
+        }
+        catch (org.springframework.dao.EmptyResultDataAccessException e)
+        {
+            throw new IllegalArgumentException("合同不存在");
+        }
+        if (!currentUserId.equals(toLong(parties.get("buyerId"))) && !currentUserId.equals(toLong(parties.get("sellerId"))))
+        {
+            throw new IllegalStateException("无权查看该合同修订记录");
+        }
+        return jdbc.queryForList(
+                "SELECT content_version AS contentVersion, prev_version AS prevVersion, source AS source, "
+                + "operator_id AS operatorId, operator_role AS operatorRole, "
+                + "DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS createdAt "
+                + "FROM sys_contract_revision WHERE contract_id = ? ORDER BY content_version DESC LIMIT 50",
+                contractId);
+    }
+
     // ==================== 上传 PDF 自助签章（拖拽定位） ====================
 
     /** 上传合同 PDF 大小上限：10MB（与 application.yml 的 multipart.max-file-size 对齐，否则容器层先行 413）。 */
@@ -1051,6 +1205,13 @@ public class TradeContractService
     @Transactional
     public Map<String, Object> uploadSourcePdf(Long contractId, MultipartFile file)
     {
+        return uploadSourcePdf(contractId, file, null);
+    }
+
+    /** @param expectedVersion 前端所见内容版本（可空），落后即拒绝，见 {@link #updateContractContent} */
+    @Transactional
+    public Map<String, Object> uploadSourcePdf(Long contractId, MultipartFile file, Integer expectedVersion)
+    {
         if (contractId == null)
         {
             throw new IllegalArgumentException("合同 ID 无效");
@@ -1077,8 +1238,14 @@ public class TradeContractService
             throw new IllegalArgumentException("上传文件不是有效的 PDF（须以 %PDF 开头）");
         }
 
-        // 门禁：当前用户为买/卖方、pending 且双方未签（FOR UPDATE）
-        Long currentUserId = requireEditableParty(contractId);
+        // 门禁：当前用户为买/卖方、pending 且双方未签（FOR UPDATE）；锁内行含版本号供 bump 与留痕
+        Map<String, Object> gate = lockEditableContract(contractId);
+        Long currentUserId = toLong(gate.get("currentUserId"));
+        int currentVersion = versionOf(gate.get("contentVersion"));
+        if (expectedVersion != null && expectedVersion != currentVersion)
+        {
+            throw new IllegalStateException("合同内容已有新版本（对方已保存修改），请刷新查看最新合同后再操作");
+        }
 
         int pageCount;
         try
@@ -1120,16 +1287,34 @@ public class TradeContractService
 
         try
         {
-            int updated = jdbc.update(
-                    "UPDATE sys_contract SET source_type = 'uploaded', source_pdf_url = ?, pdf_page_count = ?, "
-                            + "contract_content = NULL, clauses_text = NULL, buyer_sign_pos = NULL, seller_sign_pos = NULL, "
-                            + "signed_pdf_url = NULL, update_by = ?, update_time = NOW() "
-                            + "WHERE contract_id = ? AND status = 'pending' AND buyer_sign_status = 0 AND seller_sign_status = 0",
-                    sourcePdfUrl, pageCount, String.valueOf(currentUserId), contractId);
+            int updated;
+            if (expectedVersion != null)
+            {
+                updated = jdbc.update(
+                        "UPDATE sys_contract SET source_type = 'uploaded', source_pdf_url = ?, pdf_page_count = ?, "
+                                + "contract_content = NULL, clauses_text = NULL, buyer_sign_pos = NULL, seller_sign_pos = NULL, "
+                                + "signed_pdf_url = NULL, content_version = content_version + 1, update_by = ?, update_time = NOW() "
+                                + "WHERE contract_id = ? AND status = 'pending' AND buyer_sign_status = 0 AND seller_sign_status = 0 "
+                                + "AND content_version = ?",
+                        sourcePdfUrl, pageCount, String.valueOf(currentUserId), contractId, expectedVersion);
+            }
+            else
+            {
+                updated = jdbc.update(
+                        "UPDATE sys_contract SET source_type = 'uploaded', source_pdf_url = ?, pdf_page_count = ?, "
+                                + "contract_content = NULL, clauses_text = NULL, buyer_sign_pos = NULL, seller_sign_pos = NULL, "
+                                + "signed_pdf_url = NULL, content_version = content_version + 1, update_by = ?, update_time = NOW() "
+                                + "WHERE contract_id = ? AND status = 'pending' AND buyer_sign_status = 0 AND seller_sign_status = 0",
+                        sourcePdfUrl, pageCount, String.valueOf(currentUserId), contractId);
+            }
             if (updated == 0)
             {
                 throw new IllegalStateException("合同已进入签署，内容已锁定，不可修改");
             }
+            recordRevision(contractId, currentVersion + 1, currentVersion, "upload_pdf", null, null,
+                    currentUserId, roleOf(gate, currentUserId));
+            pushContractFrame("content_updated", contractId, toLong(gate.get("orderId")), currentVersion + 1,
+                    toLong(gate.get("buyerId")), toLong(gate.get("sellerId")), currentUserId);
         }
         catch (RuntimeException e)
         {
@@ -1148,6 +1333,13 @@ public class TradeContractService
     @Transactional
     public Map<String, Object> switchToTemplate(Long contractId, String templateId)
     {
+        return switchToTemplate(contractId, templateId, null);
+    }
+
+    /** @param expectedVersion 前端所见内容版本（可空），落后即拒绝，见 {@link #updateContractContent} */
+    @Transactional
+    public Map<String, Object> switchToTemplate(Long contractId, String templateId, Integer expectedVersion)
+    {
         if (contractId == null)
         {
             throw new IllegalArgumentException("合同 ID 无效");
@@ -1156,7 +1348,13 @@ public class TradeContractService
         {
             throw new IllegalArgumentException("模板类型不合法");
         }
-        Long currentUserId = requireEditableParty(contractId);
+        Map<String, Object> gate = lockEditableContract(contractId);
+        Long currentUserId = toLong(gate.get("currentUserId"));
+        int currentVersion = versionOf(gate.get("contentVersion"));
+        if (expectedVersion != null && expectedVersion != currentVersion)
+        {
+            throw new IllegalStateException("合同内容已有新版本（对方已保存修改），请刷新查看最新合同后再操作");
+        }
 
         Map<String, Object> detail = jdbc.queryForMap(CONTRACT_SELECT + " WHERE c.contract_id = ?", contractId);
         Object licenseType = detail.get("licenseType");
@@ -1171,16 +1369,36 @@ public class TradeContractService
                 displayNameOf(detail.get("sellerRealName"), detail.get("sellerName")),
                 amount, licenseType == null ? null : String.valueOf(licenseType), templateId, clausesText);
 
-        int updated = jdbc.update(
-                "UPDATE sys_contract SET source_type = 'template', template_id = ?, contract_type = ?, "
-                        + "clauses_text = ?, contract_content = ?, source_pdf_url = NULL, pdf_page_count = NULL, "
-                        + "buyer_sign_pos = NULL, seller_sign_pos = NULL, signed_pdf_url = NULL, update_by = ?, update_time = NOW() "
-                        + "WHERE contract_id = ? AND status = 'pending' AND buyer_sign_status = 0 AND seller_sign_status = 0",
-                templateId, contractType, clausesText, html, String.valueOf(currentUserId), contractId);
+        int updated;
+        if (expectedVersion != null)
+        {
+            updated = jdbc.update(
+                    "UPDATE sys_contract SET source_type = 'template', template_id = ?, contract_type = ?, "
+                            + "clauses_text = ?, contract_content = ?, source_pdf_url = NULL, pdf_page_count = NULL, "
+                            + "buyer_sign_pos = NULL, seller_sign_pos = NULL, signed_pdf_url = NULL, "
+                            + "content_version = content_version + 1, update_by = ?, update_time = NOW() "
+                            + "WHERE contract_id = ? AND status = 'pending' AND buyer_sign_status = 0 AND seller_sign_status = 0 "
+                            + "AND content_version = ?",
+                    templateId, contractType, clausesText, html, String.valueOf(currentUserId), contractId, expectedVersion);
+        }
+        else
+        {
+            updated = jdbc.update(
+                    "UPDATE sys_contract SET source_type = 'template', template_id = ?, contract_type = ?, "
+                            + "clauses_text = ?, contract_content = ?, source_pdf_url = NULL, pdf_page_count = NULL, "
+                            + "buyer_sign_pos = NULL, seller_sign_pos = NULL, signed_pdf_url = NULL, "
+                            + "content_version = content_version + 1, update_by = ?, update_time = NOW() "
+                            + "WHERE contract_id = ? AND status = 'pending' AND buyer_sign_status = 0 AND seller_sign_status = 0",
+                    templateId, contractType, clausesText, html, String.valueOf(currentUserId), contractId);
+        }
         if (updated == 0)
         {
             throw new IllegalStateException("合同已进入签署，内容已锁定，不可修改");
         }
+        recordRevision(contractId, currentVersion + 1, currentVersion, "switch_template", clausesText, html,
+                currentUserId, roleOf(gate, currentUserId));
+        pushContractFrame("content_updated", contractId, toLong(gate.get("orderId")), currentVersion + 1,
+                toLong(gate.get("buyerId")), toLong(gate.get("sellerId")), currentUserId);
         // detail 是改库前查出来的，原件地址只在这里还有用（库里已被置空）；清理内部已兜住失败
         cleanContractUploadArtifacts(str(detail.get("sourcePdfUrl")));
         log.info("合同 {} 已从上传件切回模板 templateId={}，操作人={}", contractId, templateId, currentUserId);
@@ -1189,16 +1407,18 @@ public class TradeContractService
 
     /**
      * 内容/来源可编辑门禁：FOR UPDATE 锁行、校验当前用户为买/卖方、status=pending 且双方未签。
-     * 不满足抛 IllegalArgument（不存在）/IllegalState（无权/锁定），返回当前用户 ID。
+     * 不满足抛 IllegalArgument（不存在）/IllegalState（无权/锁定）。
+     * 返回锁内行（buyerId/sellerId/orderId/status/contentVersion），供版本 bump 与留痕复用。
      */
-    private Long requireEditableParty(Long contractId)
+    private Map<String, Object> lockEditableContract(Long contractId)
     {
         Long currentUserId = getCurrentUserId();
         Map<String, Object> lock;
         try
         {
             lock = jdbc.queryForMap(
-                    "SELECT buyer_id AS buyerId, seller_id AS sellerId, status AS status, "
+                    "SELECT buyer_id AS buyerId, seller_id AS sellerId, order_id AS orderId, status AS status, "
+                            + "content_version AS contentVersion, "
                             + "buyer_sign_status AS buyerSignStatus, seller_sign_status AS sellerSignStatus "
                             + "FROM sys_contract WHERE contract_id = ? FOR UPDATE", contractId);
         }
@@ -1207,8 +1427,7 @@ public class TradeContractService
             throw new IllegalArgumentException("合同不存在");
         }
         Long buyerId = toLong(lock.get("buyerId"));
-        Long sellerId = toLong(lock.get("sellerId"));
-        if (!currentUserId.equals(buyerId) && !currentUserId.equals(sellerId))
+        if (!currentUserId.equals(buyerId) && !currentUserId.equals(toLong(lock.get("sellerId"))))
         {
             throw new IllegalStateException("无权修改该合同");
         }
@@ -1218,7 +1437,14 @@ public class TradeContractService
         {
             throw new IllegalStateException("合同已进入签署，内容已锁定，不可修改");
         }
-        return currentUserId;
+        lock.put("currentUserId", currentUserId);
+        return lock;
+    }
+
+    /** 兼容旧调用：仅取当前用户 ID 的可编辑门禁。 */
+    private Long requireEditableParty(Long contractId)
+    {
+        return toLong(lockEditableContract(contractId).get("currentUserId"));
     }
 
     /**

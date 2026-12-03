@@ -54,6 +54,7 @@
         <where>
             <if test="orderNo != null and orderNo != ''">AND o.order_no like concat('%', #{orderNo}, '%')</if>
             <if test="status != null and status != ''">AND o.status = #{status}</if>
+            <if test="params.todoOnly">AND o.status in ('confirmed', 'paying', 'escrow_pending', 'delivering')</if>
             <if test="licenseType != null and licenseType != ''">AND o.license_type = #{licenseType}</if>
             <if test="workTitle != null and workTitle != ''">AND w.title like concat('%', #{workTitle}, '%')</if>
             <if test="buyerId != null">AND o.buyer_id = #{buyerId}</if>
@@ -66,6 +67,22 @@
             </if>
         </where>
         order by o.created_at desc, o.order_id desc
+    </select>
+
+    <select id="selectBuyerActivity" resultType="map">
+        select activity.* from (
+            select 'order' as tab, o.order_id as bizId, o.status,
+                   coalesce(w.title, o.order_no) as title, coalesce(o.updated_at, o.created_at) as eventTime
+            from sys_order o left join sys_work w on w.work_id = o.work_id
+            where o.buyer_id = #{buyerId}
+            union all
+            select 'inquiry' as tab, i.inquiry_id as bizId, i.status,
+                   coalesce(w.title, i.inquiry_no) as title, coalesce(i.updated_at, i.created_at) as eventTime
+            from sys_inquiry i left join sys_work w on w.work_id = i.work_id
+            where i.buyer_id = #{buyerId}
+        ) activity
+        where activity.eventTime is not null
+        order by activity.eventTime desc, activity.tab, activity.bizId desc
     </select>
 
     <select id="selectOrderById" parameterType="Long" resultMap="SysOrderResult">

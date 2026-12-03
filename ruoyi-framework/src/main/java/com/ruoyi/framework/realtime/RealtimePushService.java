@@ -96,6 +96,40 @@ public class RealtimePushService
     }
 
     /**
+     * 合同并发事件帧：提醒双方合同页「内容代际/签署状态已变化」。
+     *
+     * <p>action：content_updated 条款内容已修改（携带 contentVersion）；
+     * signed_by_party 一方完成签署；completed 双签完成；status_changed 作废/归档等状态变更。
+     * 帧只是在线加速，正确性由服务端版本 CAS 兜底，丢帧最坏退化为一次手动刷新。</p>
+     */
+    public void pushContractEvent(String action, Long contractId, Long orderId, Integer contentVersion,
+            Long operatorUserId, Collection<Long> userIds)
+    {
+        Map<String, Object> frame = new LinkedHashMap<>();
+        frame.put("type", "contract");
+        frame.put("action", action);
+        frame.put("contractId", contractId);
+        frame.put("orderId", orderId);
+        if (contentVersion != null)
+        {
+            frame.put("contentVersion", contentVersion);
+        }
+        if (operatorUserId != null)
+        {
+            // 触发者本人：客户端收到后只刷新不弹窗（自己改的自己知道）
+            frame.put("operatorUserId", operatorUserId);
+        }
+        push(frame, userIds);
+    }
+
+    /** 合同事件所在事务提交后再推送，理由同 {@link #pushNotificationAfterCommit}。 */
+    public void pushContractEventAfterCommit(String action, Long contractId, Long orderId, Integer contentVersion,
+            Long operatorUserId, Collection<Long> userIds)
+    {
+        afterCommit(() -> pushContractEvent(action, contractId, orderId, contentVersion, operatorUserId, userIds));
+    }
+
+    /**
      * 有事务上下文时挂到提交后回调，没有事务（如定时任务里已自行提交）则立即执行。
      * 回调内部异常不外抛——数据已经落库，推送只是加速可见。
      */

@@ -21,8 +21,8 @@ public interface AiChannelMapper
     AiChannel checkChannelNameUnique(@Param("channelName") String channelName,
                                      @Param("excludeId") Long excludeId);
 
-    /** 启用渠道（status='0'，按 sort/id 升序） */
-    List<AiChannel> selectEnabledChannelList();
+    /** 启用渠道（status='0'，按 sort/id 升序；channelType 空则不限用途） */
+    List<AiChannel> selectEnabledChannelList(@Param("channelType") String channelType);
 
     /** 新增 */
     int insertChannel(AiChannel channel);
