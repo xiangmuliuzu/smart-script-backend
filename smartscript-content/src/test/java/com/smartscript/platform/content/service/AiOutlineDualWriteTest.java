@@ -71,6 +71,8 @@ class AiOutlineDualWriteTest
         setField(service, "aiProvider", "deepseek");
         when(identityProvider.currentUserId()).thenReturn(USER_ID);
         when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), eq(USER_ID))).thenReturn(5);
+        when(jdbcTemplate.update(anyString(), any(), any(), any())).thenReturn(1);
+        when(jdbcTemplate.update(anyString(), any(), any(), any(), any(), any())).thenReturn(1);
     }
 
     @Test

@@ -29,6 +29,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		<result property="updateTime"   column="update_time"   />
 	</resultMap>
 
+	<!-- 全局进度查询专用：在任务字段基础上 JOIN 出作品标题 -->
+	<resultMap type="WorkGenJob" id="WorkGenJobWithTitleResult" extends="WorkGenJobResult">
+		<result property="workTitle"    column="work_title"    />
+	</resultMap>
+
 	<insert id="insertJob" parameterType="WorkGenJob" useGeneratedKeys="true" keyProperty="jobId">
 		insert into sys_work_gen_job
 			(work_id, user_id, status, total, done_count, current_no, current_title,
@@ -51,6 +56,19 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		from sys_work_gen_job
 		where work_id = #{workId}
 		order by job_id desc
+		limit 1
+	</select>
+
+	<select id="selectLatestActiveByUserId" resultMap="WorkGenJobWithTitleResult">
+		select j.job_id, j.work_id, w.title as work_title, j.user_id, j.status, j.total, j.done_count,
+		       j.current_no, j.current_title, j.outline, j.characters, j.roster, j.genre, j.user_prompt,
+		       j.model, j.episodes, j.last_error, j.create_time, j.update_time
+		from sys_work_gen_job j
+		left join sys_work w on w.work_id = j.work_id
+		where j.user_id = #{userId}
+		  and (j.status in ('queued', 'running')
+		       or (j.status = 'paused' and j.update_time >= date_sub(now(), interval 24 hour)))
+		order by j.update_time desc, j.job_id desc
 		limit 1
 	</select>
 

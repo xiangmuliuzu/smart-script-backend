@@ -1,7 +1,8 @@
 package com.smartscript.platform.review.controller;
 
 import com.smartscript.platform.review.domain.AiReviewRule;
-import com.smartscript.platform.review.domain.ReviewRecord;
+import com.github.pagehelper.PageHelper;
+import com.github.pagehelper.PageInfo;
 import com.smartscript.platform.review.mapper.ReviewRecordMapper;
 import com.smartscript.platform.review.service.AiReviewRuleService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -32,26 +33,16 @@ public class AiReviewRuleController {
     @GetMapping("/statistics")
     public Map<String, Object> statistics() {
         Map<String, Object> result = new HashMap<>();
-        List<ReviewRecord> records = reviewRecordMapper.selectReviewRecordList(new ReviewRecord());
-        int total = 0, consistent = 0, aiPass = 0, aiReject = 0;
-        for (ReviewRecord r : records) {
-            Integer score = r.getAiScore();
-            String status = r.getStatus();
-            if (score == null || status == null) continue;
-            if (!"approved".equals(status) && !"rejected".equals(status)) continue;
-            total++;
-            boolean aiSuggestPass = score >= 70;
-            if (aiSuggestPass) aiPass++; else aiReject++;
-            boolean humanPass = "approved".equals(status);
-            if (aiSuggestPass == humanPass) consistent++;
-        }
+        Map<String, Number> counts = reviewRecordMapper.countAiReviewOutcomes();
+        long total = counts.get("total").longValue();
+        long consistent = counts.get("consistent").longValue();
         double accuracy = total == 0 ? 0 : Math.round(consistent * 10000.0 / total) / 100.0;
         result.put("code", 200);
         result.put("msg", "操作成功");
         result.put("total", total);
         result.put("consistent", consistent);
-        result.put("aiPass", aiPass);
-        result.put("aiReject", aiReject);
+        result.put("aiPass", counts.get("aiPass"));
+        result.put("aiReject", counts.get("aiReject"));
         result.put("accuracy", accuracy);
         return result;
     }
@@ -60,13 +51,16 @@ public class AiReviewRuleController {
      * 查询AI审核规则列表
      */
     @GetMapping("/list")
-    public Map<String, Object> list(AiReviewRule aiReviewRule) {
+    public Map<String, Object> list(AiReviewRule aiReviewRule,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(defaultValue = "15") int pageSize) {
         Map<String, Object> result = new HashMap<>();
+        if (page != null) PageHelper.startPage(Math.max(1, page), Math.max(1, Math.min(100, pageSize)));
         List<AiReviewRule> list = aiReviewRuleService.selectAiReviewRuleList(aiReviewRule);
         result.put("code", 200);
         result.put("msg", "操作成功");
         result.put("rows", list);
-        result.put("total", list.size());
+        result.put("total", new PageInfo<>(list).getTotal());
         return result;
     }
 

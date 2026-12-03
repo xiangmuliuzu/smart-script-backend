@@ -415,7 +415,7 @@ public class EnterpriseAgentToolRegistry
                 break;
             }
         }
-        var boards = storyboards.list(null, workId).stream()
+        var boards = storyboards.list(null, workId, false, null, null).stream()
             .filter(board -> "approved".equals(board.getStatus()))
             .limit(12).map(board -> {
                 Map<String, Object> row = new LinkedHashMap<>();

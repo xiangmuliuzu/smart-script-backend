@@ -58,18 +58,20 @@ public class AppCopyrightServiceImpl implements IAppCopyrightService
         thirdPartyMessageService.closeOverdueSupplements();
 
         int safePageNum = (pageNum != null && pageNum > 0) ? pageNum : 1;
-        int safePageSize = (pageSize != null && pageSize > 0) ? pageSize : 10;
+        int safePageSize = (pageSize != null && pageSize > 0) ? Math.min(100, pageSize) : 10;
+        int offset = (int) Math.min(Integer.MAX_VALUE, (long) (safePageNum - 1) * safePageSize);
+        boolean unpaidOnly = CopyrightStatusUtil.STATUS_UNPAID.equals(status);
+        long unpaidTotal = 0;
+        List<AppCopyrightApplicationDto> rows = new ArrayList<>(safePageSize);
 
-        // 待付款：只查未关闭支付单
-        if (CopyrightStatusUtil.STATUS_UNPAID.equals(status))
+        // 全部按「待付款支付单、已登记申请」顺序分页，只有跨过分界的页面需要两组数据。
+        if (unpaidOnly || StringUtils.isBlank(status))
         {
-            List<AppCopyrightApplicationDto> unpaid = copyrightPayOrderService
-                    .listOpenPayOrders(userId, workName).stream()
-                    .map(this::convertPayOrderToApplicationDto)
-                    .collect(Collectors.toList());
-            int from = Math.min((safePageNum - 1) * safePageSize, unpaid.size());
-            int to = Math.min(from + safePageSize, unpaid.size());
-            return new AppPageResult<>(unpaid.size(), unpaid.subList(from, to));
+            AppPageResult<AppCopyrightPayOrderDto> unpaid = copyrightPayOrderService
+                    .pageOpenPayOrders(userId, workName, offset, safePageSize);
+            unpaidTotal = unpaid.getTotal();
+            unpaid.getList().stream().map(this::convertPayOrderToApplicationDto).forEach(rows::add);
+            if (unpaidOnly) return new AppPageResult<>(unpaidTotal, rows);
         }
 
         SysCopyrightApplication query = new SysCopyrightApplication();
@@ -83,33 +85,16 @@ public class AppCopyrightServiceImpl implements IAppCopyrightService
             query.setWorkName(workName);
         }
 
-        PageHelper.startPage(safePageNum, safePageSize);
-        List<SysCopyrightApplication> list = copyrightApplicationService.selectCopyrightApplicationList(query);
-        PageInfo<SysCopyrightApplication> pageInfo = new PageInfo<>(list);
-
-        List<AppCopyrightApplicationDto> dtoList = list.stream()
-                .map(this::convertToApplicationDto)
-                .collect(Collectors.toCollection(ArrayList::new));
-
-        // 全部：第一页前置待付款支付单
-        int unpaidCount = 0;
-        if (StringUtils.isBlank(status))
+        int remaining = safePageSize - rows.size();
+        if (remaining == 0)
         {
-            List<AppCopyrightApplicationDto> unpaid = copyrightPayOrderService
-                    .listOpenPayOrders(userId, workName).stream()
-                    .map(this::convertPayOrderToApplicationDto)
-                    .collect(Collectors.toList());
-            unpaidCount = unpaid.size();
-            if (safePageNum == 1 && !unpaid.isEmpty())
-            {
-                List<AppCopyrightApplicationDto> merged = new ArrayList<>(unpaid.size() + dtoList.size());
-                merged.addAll(unpaid);
-                merged.addAll(dtoList);
-                dtoList = merged;
-            }
+            long applicationTotal = PageHelper.count(() -> copyrightApplicationService.selectCopyrightApplicationList(query));
+            return new AppPageResult<>(unpaidTotal + applicationTotal, rows);
         }
-
-        return new AppPageResult<>((int) pageInfo.getTotal() + unpaidCount, dtoList);
+        PageHelper.offsetPage((int) Math.max(0, offset - unpaidTotal), remaining);
+        List<SysCopyrightApplication> applications = copyrightApplicationService.selectCopyrightApplicationList(query);
+        applications.stream().map(this::convertToApplicationDto).forEach(rows::add);
+        return new AppPageResult<>(unpaidTotal + new PageInfo<>(applications).getTotal(), rows);
     }
 
     @Override

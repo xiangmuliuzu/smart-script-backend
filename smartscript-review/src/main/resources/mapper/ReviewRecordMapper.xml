@@ -63,6 +63,20 @@
         ORDER BY r.created_at DESC
     </select>
 
+    <select id="countAiReviewOutcomes" resultType="map">
+        SELECT COUNT(*) AS total,
+               COUNT(CASE WHEN ai_score &gt;= 70 THEN 1 END) AS aiPass,
+               COUNT(CASE WHEN ai_score &lt; 70 THEN 1 END) AS aiReject,
+               COUNT(CASE WHEN (ai_score &gt;= 70 AND status = 'approved')
+                            OR (ai_score &lt; 70 AND status = 'rejected') THEN 1 END) AS consistent
+        FROM (
+            SELECT status, CAST(JSON_EXTRACT(ai_result, '$.score') AS UNSIGNED) AS ai_score
+            FROM sys_review_record
+            WHERE status IN ('approved', 'rejected')
+        ) scored_reviews
+        WHERE ai_score IS NOT NULL
+    </select>
+
     <select id="selectReviewRecordById" parameterType="Long" resultMap="ReviewRecordResult">
         <include refid="selectReviewRecordVo"/>
         WHERE r.review_id = #{reviewId}

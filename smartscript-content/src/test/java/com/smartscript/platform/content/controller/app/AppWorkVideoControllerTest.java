@@ -9,10 +9,12 @@ import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockMultipartFile;
 
 import com.smartscript.platform.api.AppApiResponse;
 import com.smartscript.platform.content.dto.AppWorkVideoCreateDto;
 import com.smartscript.platform.content.dto.AppWorkVideoUpdateDto;
+import com.smartscript.platform.content.dto.AppWorkVideoUploadDto;
 import com.smartscript.platform.content.exception.AppUserWorkUnauthorizedException;
 import com.smartscript.platform.content.service.IAppWorkVideoService;
 import com.smartscript.platform.identity.IdentityProvider;
@@ -91,5 +93,39 @@ class AppWorkVideoControllerTest
 
         assertEquals(200, response.getCode());
         verify(service).deleteVideo(OWNER, VIDEO_ID);
+    }
+
+    @Test
+    void upload_成功返回详情()
+    {
+        Map<String, Object> detail = Map.of("video", Map.of("videoId", VIDEO_ID));
+        when(service.createUploadedVideo(eq(OWNER), any(AppWorkVideoUploadDto.class), any()))
+                .thenReturn(detail);
+        MockMultipartFile file = new MockMultipartFile("file", "a.mp4", "video/mp4", new byte[] { 1 });
+        AppWorkVideoUploadDto form = new AppWorkVideoUploadDto();
+        form.setWorkId(3L);
+
+        AppApiResponse<?> response = controller.upload(form, file);
+
+        assertEquals(200, response.getCode());
+        assertSame(detail, response.getData());
+    }
+
+    @Test
+    void upload_参数错误映射为400()
+    {
+        when(service.createUploadedVideo(eq(OWNER), any(AppWorkVideoUploadDto.class), any()))
+                .thenThrow(new IllegalArgumentException("请选择要上传的视频文件"));
+
+        assertEquals(400, controller.upload(new AppWorkVideoUploadDto(), null).getCode());
+    }
+
+    @Test
+    void upload_越权异常映射为404()
+    {
+        when(service.createUploadedVideo(eq(OWNER), any(AppWorkVideoUploadDto.class), any()))
+                .thenThrow(new SecurityException("无权访问该作品"));
+
+        assertEquals(404, controller.upload(new AppWorkVideoUploadDto(), null).getCode());
     }
 }

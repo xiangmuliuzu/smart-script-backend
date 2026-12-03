@@ -21,6 +21,7 @@ import com.smartscript.platform.content.domain.SysWorkVideoVersion;
 import com.smartscript.platform.content.dto.AppWorkVideoUpdateDto;
 import com.smartscript.platform.content.exception.AiServiceUnavailableException;
 import com.smartscript.platform.content.mapper.SysContentWorkMapper;
+import com.smartscript.platform.content.mapper.SysWorkChapterMapper;
 import com.smartscript.platform.content.mapper.SysWorkReviewRecordMapper;
 import com.smartscript.platform.content.mapper.SysWorkStoryboardMapper;
 import com.smartscript.platform.content.mapper.SysWorkVideoMapper;
@@ -39,9 +40,15 @@ class AppWorkVideoServiceLifecycleTest
     @Mock
     private SysWorkStoryboardMapper storyboardMapper;
     @Mock
+    private SysWorkChapterMapper chapterMapper;
+    @Mock
     private SysWorkReviewRecordMapper reviewRecordMapper;
     @Mock
     private VideoGenerationClient generationClient;
+    @Mock
+    private IVisualModelService visualModelService;
+    @Mock
+    private VideoAssetStorage videoAssetStorage;
 
     @InjectMocks
     private AppWorkVideoServiceImpl service;

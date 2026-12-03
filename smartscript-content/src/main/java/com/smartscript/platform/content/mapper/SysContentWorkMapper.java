@@ -1,6 +1,7 @@
 package com.smartscript.platform.content.mapper;
 
 import java.util.List;
+import java.util.Map;
 import org.apache.ibatis.annotations.Param;
 import com.smartscript.platform.content.domain.SysWork;
 import com.smartscript.platform.content.dto.AppDraftWorkItem;
@@ -58,6 +59,8 @@ public interface SysContentWorkMapper
      * @return 作品集合
      */
     public List<SysWork> selectWorkListByAuthor(@Param("authorId") Long authorId);
+    List<Map<String, Object>> selectAuthorWorkPage(@Param("f") Map<String, Object> filters);
+    List<Map<String, Object>> countAuthorWorksByStatus(@Param("f") Map<String, Object> filters);
 
     /**
      * 书城作品列表（含从 ext_json 解析的 recommendStatus/showScope）

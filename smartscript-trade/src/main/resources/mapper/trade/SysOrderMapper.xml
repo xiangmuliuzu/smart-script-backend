@@ -85,6 +85,68 @@
         order by activity.eventTime desc, activity.tab, activity.bizId desc
     </select>
 
+    <sql id="buyerPurchaseRecords">
+        select 'order' as source, o.order_id as id, o.order_no as orderNo, o.inquiry_id,
+               o.work_id, o.license_type, o.created_at, o.status, o.total_amount, null as message
+        from sys_order o
+        where o.buyer_id = #{buyerId} and o.status not in ('cancelled', 'refunded')
+        union all
+        select 'inquiry', i.inquiry_id, null, i.inquiry_id, i.work_id, i.license_type,
+               i.created_at, i.status, null, i.message
+        from sys_inquiry i
+        where i.buyer_id = #{buyerId} and i.status not in ('closed', 'rejected')
+          and not exists (select 1 from sys_order o where o.inquiry_id = i.inquiry_id
+                          and o.buyer_id = #{buyerId} and o.status not in ('cancelled', 'refunded'))
+    </sql>
+
+    <select id="selectBuyerPurchases" resultType="map">
+        select p.source, p.id, p.orderNo, p.work_id as workId, p.license_type as licenseType,
+               p.created_at as createdAt, p.status, w.title, w.cover, w.summary, p.message,
+               c.category_name as genre,
+               <include refid="com.smartscript.platform.content.mapper.SysContentWorkMapper.workLastEditedAt"/> as lastEditedAt,
+               100 * case when p.source = 'order' then p.total_amount
+                          when q.status != 'rejected' then q.price end as amount
+        from (<include refid="buyerPurchaseRecords"/>) p
+        left join sys_work w on w.work_id = p.work_id
+        left join sys_category c on c.category_id = w.channel_id
+        left join sys_quote q on p.source = 'inquiry' and q.quote_id = (
+            select latest.quote_id from sys_quote latest where latest.inquiry_id = p.inquiry_id
+            order by latest.created_at desc, latest.quote_id desc limit 1
+        )
+        <where>
+            <if test="filters.keyword != null">and locate(#{filters.keyword}, w.title) &gt; 0</if>
+            <if test="filters.license == 'exclusive'">and p.license_type = 'exclusive'</if>
+            <if test="filters.license == 'nonExclusive'">and p.license_type is not null and p.license_type != 'exclusive'</if>
+            <if test="filters.purchaseStatus == 'completed'">and p.source = 'order' and p.status = 'completed'</if>
+            <if test="filters.purchaseStatus == 'active'">and (p.source = 'inquiry' or p.status != 'completed')</if>
+            <if test="filters.category != null">and c.category_name = #{filters.category}</if>
+            <if test="filters.editedFrom != null">
+                and <include refid="com.smartscript.platform.content.mapper.SysContentWorkMapper.workLastEditedAt"/> &gt;= #{filters.editedFrom}
+            </if>
+            <if test="filters.editedThrough != null">
+                and <include refid="com.smartscript.platform.content.mapper.SysContentWorkMapper.workLastEditedAt"/> &lt; date_add(#{filters.editedThrough}, interval 1 day)
+            </if>
+        </where>
+        order by (p.source = 'order' and p.status = 'completed'), p.created_at
+        <choose><when test="filters.sort == 'oldest'">asc</when><otherwise>desc</otherwise></choose>, p.source, p.id desc
+    </select>
+
+    <select id="selectBuyerPurchaseCounts" resultType="map">
+        select count(case when p.source = 'order' and p.status = 'completed' then 1 end) as purchased,
+               count(case when p.source = 'inquiry' or p.status != 'completed' then 1 end) as buying,
+               count(case when p.source = 'order' and p.status in ('confirmed', 'paying', 'escrow_pending', 'delivering') then 1 end) as activeOrders,
+               (select count(*) from sys_inquiry i where i.buyer_id = #{buyerId} and i.status = 'pending') as pendingInquiries
+        from (<include refid="buyerPurchaseRecords"/>) p
+    </select>
+
+    <select id="selectBuyerPurchaseCategories" resultType="string">
+        select distinct c.category_name
+        from (<include refid="buyerPurchaseRecords"/>) p
+        join sys_work w on w.work_id = p.work_id
+        join sys_category c on c.category_id = w.channel_id
+        order by c.category_name
+    </select>
+
     <select id="selectOrderById" parameterType="Long" resultMap="SysOrderResult">
         select o.*, w.title as work_title, w.cover as work_cover,
                ub.nick_name as buyer_name,

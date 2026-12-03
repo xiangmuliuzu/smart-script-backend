@@ -104,8 +104,28 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
     @Override
     public Map<String, Object> getWorkDetail(Long userId, Long workId)
     {
+        return getWorkDetail(userId, workId, true, null);
+    }
+
+    @Override
+    public Map<String, Object> getWorkDetail(Long userId, Long workId, boolean includeChapterContent, Long editorChapterId)
+    {
         SysWork work = requireOwnWork(userId, workId);
-        List<SysWorkChapter> chapters = chapterMapper.selectChapterListWithContentByWorkId(workId);
+        List<SysWorkChapter> chapters;
+        if (editorChapterId != null)
+        {
+            chapters = chapterMapper.selectChapterListForEditor(workId, editorChapterId);
+        }
+        else if (includeChapterContent)
+        {
+            chapters = chapterMapper.selectChapterListWithContentByWorkId(workId);
+        }
+        else
+        {
+            SysWorkChapter query = new SysWorkChapter();
+            query.setWorkId(workId);
+            chapters = chapterMapper.selectChapterListByWorkId(query);
+        }
 
         List<SysWorkReviewRecord> records = reviewRecordMapper.selectByWorkId(workId);
         SysWorkReviewRecord latest = records.isEmpty() ? null : records.get(0);
@@ -126,6 +146,7 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
                     && WorkStatusDeriver.PUBLISHED.equals(work.getStatus()) ? "1" : "0");
         }
         result.put("chapters", chapters);
+        result.put("chapterContentIncluded", includeChapterContent && editorChapterId == null);
         result.put("latestReview", latest);
         String blueprint = aiRecords.selectConfirmedBlueprint(userId, workId);
         if (blueprint != null)
@@ -140,6 +161,13 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
             }
         }
         return result;
+    }
+
+    @Override
+    public SysWorkChapter getChapter(Long userId, Long workId, Long chapterId)
+    {
+        requireOwnWork(userId, workId);
+        return requireOwnChapter(workId, chapterId);
     }
 
     @Override
@@ -590,6 +618,51 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
     }
 
     @Override
+    public Map<String, Object> pageWorks(Long userId, String status, String keyword, String workType, String shelfStatus,
+            String editedFrom, String editedThrough, boolean shelf, int pageNum, int pageSize)
+    {
+        Map<String, Object> filters = new java.util.HashMap<>();
+        filters.put("authorId", userId);
+        filters.put("statuses", parseStatusFilter(status));
+        filters.put("keyword", keyword == null ? "" : keyword.trim());
+        filters.put("workType", workType);
+        filters.put("shelfStatus", shelfStatus);
+        filters.put("editedFrom", editedFrom);
+        filters.put("editedThrough", editedThrough);
+        filters.put("shelf", shelf);
+
+        int page = Math.max(1, pageNum);
+        int size = Math.max(1, Math.min(50, pageSize));
+        PageHelper.startPage(page, size);
+        List<Map<String, Object>> rows = workMapper.selectAuthorWorkPage(filters);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("total", new PageInfo<>(rows).getTotal());
+        result.put("pageNum", page);
+        result.put("pageSize", size);
+        for (Map<String, Object> row : rows)
+        {
+            if (row.get("blueprintSessionId") != null) continue;
+            SysWorkReviewRecord latest = new SysWorkReviewRecord();
+            latest.setStatus((String) row.remove("reviewStatus"));
+            latest.setReviewOpinion((String) row.remove("reviewOpinion"));
+            row.put("reviewSummary", reviewSummary(latest));
+        }
+        result.put("list", rows);
+        if (shelf) result.put("counts", countByStatus(filters));
+        return result;
+    }
+
+    private Map<String, Long> countByStatus(Map<String, Object> filters)
+    {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (Map<String, Object> row : workMapper.countAuthorWorksByStatus(filters))
+        {
+            counts.put((String) row.get("status"), ((Number) row.get("workCount")).longValue());
+        }
+        return counts;
+    }
+
+    @Override
     public Map<String, Object> listRecentWorks(Long userId, int pageNum, int pageSize)
     {
         PageHelper.startPage(Math.max(1, pageNum), Math.max(1, Math.min(100, pageSize)));
@@ -608,34 +681,13 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
     @Override
     public Map<String, Object> workStatistics(Long userId)
     {
-        List<SysWork> works = workMapper.selectWorkListByAuthor(userId);
-        int draft = 0;
-        int reviewing = 0;
-        int revision = 0;
-        int published = 0;
-        if (!works.isEmpty())
-        {
-            Map<Long, SysWorkReviewRecord> latestByWork = latestRecordsByWork(works);
-            for (SysWork work : works)
-            {
-                switch (deriveStatus(latestByWork.get(work.getWorkId())))
-                {
-                    case "draft" -> draft++;
-                    case "reviewing" -> reviewing++;
-                    // 「待修改」归并 revision 与 rejected（与列表页 Tab 同口径）
-                    case "revision", "rejected" -> revision++;
-                    case "published" -> published++;
-                    default -> { }
-                }
-            }
-        }
-
+        Map<String, Long> counts = countByStatus(Map.of("authorId", userId, "shelf", false));
         Map<String, Object> stats = new LinkedHashMap<>();
-        stats.put("workTotal", works.size());
-        stats.put("draftCount", draft);
-        stats.put("reviewingCount", reviewing);
-        stats.put("revisionCount", revision);
-        stats.put("publishedCount", published);
+        stats.put("workTotal", counts.values().stream().mapToLong(Long::longValue).sum());
+        stats.put("draftCount", counts.getOrDefault("draft", 0L));
+        stats.put("reviewingCount", counts.getOrDefault("reviewing", 0L));
+        stats.put("revisionCount", counts.getOrDefault("revision", 0L) + counts.getOrDefault("rejected", 0L));
+        stats.put("publishedCount", counts.getOrDefault("published", 0L));
         return stats;
     }
 
@@ -643,7 +695,7 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
     // 私有辅助
     // ------------------------------------------------------------------
 
-    /** 批量取最新审核记录并按作品ID分组（记录按创建时间倒序，每组第一条即最新） */
+    /** 批量取每部作品的最新审核记录。 */
     private Map<Long, SysWorkReviewRecord> latestRecordsByWork(List<SysWork> works)
     {
         List<SysWorkReviewRecord> records = reviewRecordMapper.selectByWorkIds(

@@ -1,5 +1,7 @@
 package com.smartscript.platform.trade.controller;
 
+import com.github.pagehelper.PageHelper;
+import com.github.pagehelper.PageInfo;
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
@@ -57,7 +59,9 @@ public class AppTradeQuoteController
      * 报价列表（按询盘ID查询该询盘下的所有报价/议价记录）。
      */
     @GetMapping("/list")
-    public AppApiResponse<Map<String, Object>> listByInquiry(@RequestParam Long inquiryId)
+    public AppApiResponse<Map<String, Object>> listByInquiry(@RequestParam Long inquiryId,
+            @RequestParam(required = false) Integer pageNum,
+            @RequestParam(defaultValue = "10") int pageSize)
     {
         SysInquiry inquiry = inquiryService.selectInquiryById(inquiryId);
         if (inquiry == null)
@@ -71,12 +75,13 @@ public class AppTradeQuoteController
 
         SysQuote query = new SysQuote();
         query.setInquiryId(inquiryId);
+        if (pageNum != null) PageHelper.startPage(Math.max(1, pageNum), Math.max(1, Math.min(50, pageSize)));
         List<SysQuote> list = quoteService.selectQuoteList(query);
         // 库存元→APP分
         list.forEach(q -> q.setPrice(yuanToFen(q.getPrice())));
 
         Map<String, Object> result = new HashMap<>();
-        result.put("total", list.size());
+        result.put("total", new PageInfo<>(list).getTotal());
         result.put("list", list);
         return AppApiResponse.ok(result);
     }
@@ -123,6 +128,7 @@ public class AppTradeQuoteController
 
         SysQuote query = new SysQuote();
         query.setInquiryId(inquiryId);
+        PageHelper.startPage(1, 1, false);
         List<SysQuote> list = quoteService.selectQuoteList(query);
         if (list == null || list.isEmpty())
         {

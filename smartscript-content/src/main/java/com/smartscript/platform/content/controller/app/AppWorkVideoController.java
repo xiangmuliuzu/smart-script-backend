@@ -2,7 +2,9 @@ package com.smartscript.platform.content.controller.app;
 
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -10,10 +12,13 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartFile;
 
 import com.smartscript.platform.api.AppApiResponse;
 import com.smartscript.platform.content.dto.AppWorkVideoCreateDto;
 import com.smartscript.platform.content.dto.AppWorkVideoUpdateDto;
+import com.smartscript.platform.content.dto.AppWorkVideoUploadDto;
 import com.smartscript.platform.content.exception.AppUserWorkUnauthorizedException;
 import com.smartscript.platform.content.service.IAppWorkVideoService;
 import com.smartscript.platform.identity.IdentityProvider;
@@ -87,6 +92,33 @@ public class AppWorkVideoController
         }
     }
 
+    /** 生成视频可选的模型列表 */
+    @GetMapping("/models")
+    public AppApiResponse<?> models()
+    {
+        requireLogin();
+        return AppApiResponse.ok(videoService.listVideoModels());
+    }
+
+    /** AI 生成视频记录：按剧本查看每次生成的模型、时长与结果 */
+    @GetMapping("/records")
+    public AppApiResponse<?> records(@RequestParam Long workId)
+    {
+        Long userId = requireLogin();
+        try
+        {
+            return AppApiResponse.ok(videoService.listGenerationRecords(userId, workId));
+        }
+        catch (IllegalArgumentException | IllegalStateException e)
+        {
+            return AppApiResponse.fail(CODE_BAD_REQUEST, e.getMessage());
+        }
+        catch (SecurityException e)
+        {
+            return AppApiResponse.fail(CODE_NOT_FOUND, e.getMessage());
+        }
+    }
+
     @PostMapping
     public AppApiResponse<?> create(@RequestBody AppWorkVideoCreateDto form)
     {
@@ -103,6 +135,32 @@ public class AppWorkVideoController
         {
             return AppApiResponse.fail(CODE_NOT_FOUND, e.getMessage());
         }
+    }
+
+    /** 创作者上传自有成片（multipart，字段 file）。 */
+    @PostMapping("/upload")
+    public AppApiResponse<?> upload(@ModelAttribute AppWorkVideoUploadDto form,
+            @RequestParam(value = "file", required = false) MultipartFile file)
+    {
+        Long userId = requireLogin();
+        try
+        {
+            return AppApiResponse.ok(videoService.createUploadedVideo(userId, form, file));
+        }
+        catch (IllegalArgumentException | IllegalStateException e)
+        {
+            return AppApiResponse.fail(CODE_BAD_REQUEST, e.getMessage());
+        }
+        catch (SecurityException e)
+        {
+            return AppApiResponse.fail(CODE_NOT_FOUND, e.getMessage());
+        }
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public AppApiResponse<?> handleUploadTooLarge(MaxUploadSizeExceededException e)
+    {
+        return AppApiResponse.fail(CODE_BAD_REQUEST, "视频文件过大，单个文件不能超过 500MB");
     }
 
     @GetMapping("/{videoId}")

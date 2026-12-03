@@ -71,30 +71,22 @@ public class AppUserWorkController
     public AppApiResponse<?> list(@RequestParam(required = false) String status,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String workType,
+            @RequestParam(required = false) String shelfStatus,
+            @RequestParam(required = false) String editedFrom,
+            @RequestParam(required = false) String editedThrough,
+            @RequestParam(defaultValue = "false") boolean shelf,
             @RequestParam(required = false) Integer pageNum,
             @RequestParam(required = false) Integer pageSize)
     {
         Long userId = requireLogin();
         try
         {
-            List<Map<String, Object>> all = userWorkService.listWorks(userId, status, keyword, workType);
             if (pageNum == null)
             {
-                return AppApiResponse.ok(all);
+                return AppApiResponse.ok(userWorkService.listWorks(userId, status, keyword, workType));
             }
-
-            int page = pageNum < 1 ? 1 : pageNum;
-            int size = pageSize == null || pageSize < 1 ? 10 : pageSize;
-            int total = all.size();
-            int from = Math.min((page - 1) * size, total);
-            int to = Math.min(from + size, total);
-
-            Map<String, Object> pageData = new LinkedHashMap<>();
-            pageData.put("total", total);
-            pageData.put("pageNum", page);
-            pageData.put("pageSize", size);
-            pageData.put("list", all.subList(from, to));
-            return AppApiResponse.ok(pageData);
+            return AppApiResponse.ok(userWorkService.pageWorks(userId, status, keyword, workType, shelfStatus,
+                    editedFrom, editedThrough, shelf, pageNum, pageSize == null ? 10 : pageSize));
         }
         catch (IllegalArgumentException e)
         {
@@ -126,12 +118,14 @@ public class AppUserWorkController
      * 作品详情（含章节目录、最近审核意见）
      */
     @GetMapping("/{workId}")
-    public AppApiResponse<Map<String, Object>> detail(@PathVariable Long workId)
+    public AppApiResponse<Map<String, Object>> detail(@PathVariable Long workId,
+            @RequestParam(defaultValue = "true") boolean includeChapterContent,
+            @RequestParam(required = false) Long editorChapterId)
     {
         Long userId = requireLogin();
         try
         {
-            return AppApiResponse.ok(userWorkService.getWorkDetail(userId, workId));
+            return AppApiResponse.ok(userWorkService.getWorkDetail(userId, workId, includeChapterContent, editorChapterId));
         }
         catch (IllegalArgumentException e)
         {
@@ -140,6 +134,19 @@ public class AppUserWorkController
         catch (SecurityException e)
         {
             return AppApiResponse.fail(CODE_NOT_FOUND, e.getMessage());
+        }
+    }
+
+    @GetMapping("/{workId}/chapters/{chapterId}")
+    public AppApiResponse<SysWorkChapter> chapter(@PathVariable Long workId, @PathVariable Long chapterId)
+    {
+        try
+        {
+            return AppApiResponse.ok(userWorkService.getChapter(requireLogin(), workId, chapterId));
+        }
+        catch (IllegalArgumentException | SecurityException e)
+        {
+            return AppApiResponse.fail(CODE_NOT_FOUND, "章节不存在");
         }
     }
 

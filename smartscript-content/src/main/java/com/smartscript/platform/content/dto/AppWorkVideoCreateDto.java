@@ -7,6 +7,19 @@ public class AppWorkVideoCreateDto
     private String summary;
     private Long storyboardId;
 
+    /** 视频模型标识（可选；空则用视觉模型目录里的默认视频模型）。 */
+    private String model;
+
+    public String getModel()
+    {
+        return model;
+    }
+
+    public void setModel(String model)
+    {
+        this.model = model;
+    }
+
     public String getTitle()
     {
         return title;

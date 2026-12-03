@@ -77,6 +77,24 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		order by chapter_no
 	</select>
 
+	<!-- 编辑器只需本章及此前最近一篇已写章节的正文；其余行只带目录信息。 -->
+	<select id="selectChapterListForEditor" resultMap="SysWorkChapterResult">
+		select c.chapter_id, c.work_id, c.chapter_no, c.chapter_title, c.word_count, c.summary, c.is_free, c.status,
+		       c.create_by, c.create_time, c.update_by, c.update_time, c.remark,
+		       case when c.chapter_id = #{chapterId} or c.chapter_id = (
+		           select prev.chapter_id from sys_work_chapter prev
+		           where prev.work_id = #{workId} and prev.word_count &gt; 0
+		           <if test="chapterId != 0">
+		               and prev.chapter_no &lt; (select focus.chapter_no from sys_work_chapter focus
+		                   where focus.work_id = #{workId} and focus.chapter_id = #{chapterId})
+		           </if>
+		           order by prev.chapter_no desc limit 1
+		       ) then c.content end as content
+		from sys_work_chapter c
+		where c.work_id = #{workId}
+		order by c.chapter_no
+	</select>
+
 	<!-- 查询作品最大章节序号 -->
 	<select id="selectMaxChapterNo" parameterType="Long" resultType="java.lang.Integer">
 		select ifnull(max(chapter_no), 0) from sys_work_chapter where work_id = #{workId}

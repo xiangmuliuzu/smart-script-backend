@@ -162,6 +162,15 @@ public class ProfileFileController
                 response.setCharacterEncoding(StandardCharsets.UTF_8.name());
             }
 
+            // 成片转存 MinIO 后经本接口播放：<video> 的拖动/续播依赖 206 Range，
+            // 整段下发会让部分浏览器无法定位进度。只对视频扩展名生效。
+            if (isVideoFile(extension)) {
+                response.setHeader("Accept-Ranges", "bytes");
+                if (serveRange(file, request, response)) {
+                    return;
+                }
+            }
+
             // 设置文件大小
             response.setContentLengthLong(served.length());
 
@@ -382,15 +391,94 @@ public class ProfileFileController
      */
     private boolean isTextFile(String extension)
     {
-        return "txt".equals(extension) || 
-               "json".equals(extension) || 
-               "xml".equals(extension) || 
+        return "txt".equals(extension) ||
+               "json".equals(extension) ||
+               "xml".equals(extension) ||
                "html".equals(extension) ||
                "htm".equals(extension) ||
                "css".equals(extension) ||
                "js".equals(extension) ||
                "md".equals(extension) ||
                "log".equals(extension);
+    }
+
+    /** 视频文件：走 Range 分段下发。 */
+    private static boolean isVideoFile(String extension)
+    {
+        return "mp4".equals(extension) || "mov".equals(extension) || "m4v".equals(extension)
+                || "webm".equals(extension) || "avi".equals(extension);
+    }
+
+    private static final java.util.regex.Pattern RANGE_PATTERN =
+            java.util.regex.Pattern.compile("bytes=(\\d+)-(\\d*)");
+
+    /**
+     * 按 Range 头输出分段内容。
+     *
+     * @return true 表示已写出 206/416 响应，调用方直接返回；false 表示按整文件继续输出
+     */
+    private static boolean serveRange(File file, HttpServletRequest request,
+            HttpServletResponse response) throws IOException
+    {
+        String range = request.getHeader("Range");
+        if (range == null || range.isBlank())
+        {
+            return false;
+        }
+        java.util.regex.Matcher matcher = RANGE_PATTERN.matcher(range.trim());
+        if (!matcher.matches())
+        {
+            return false;
+        }
+        long length = file.length();
+        long start;
+        long end;
+        try
+        {
+            start = Long.parseLong(matcher.group(1));
+            end = matcher.group(2) == null || matcher.group(2).isEmpty()
+                    ? length - 1 : Long.parseLong(matcher.group(2));
+        }
+        catch (NumberFormatException e)
+        {
+            return false;
+        }
+        if (length <= 0 || start >= length)
+        {
+            response.setStatus(HttpServletResponse.SC_REQUESTED_RANGE_NOT_SATISFIABLE);
+            response.setHeader("Content-Range", "bytes */" + length);
+            response.setContentLength(0);
+            return true;
+        }
+        if (end >= length)
+        {
+            end = length - 1;
+        }
+        if (end < start)
+        {
+            return false;
+        }
+        response.setStatus(HttpServletResponse.SC_PARTIAL_CONTENT);
+        response.setHeader("Content-Range", "bytes " + start + "-" + end + "/" + length);
+        response.setContentLengthLong(end - start + 1);
+        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(file, "r"))
+        {
+            raf.seek(start);
+            byte[] buffer = new byte[64 * 1024];
+            long remaining = end - start + 1;
+            while (remaining > 0)
+            {
+                int read = raf.read(buffer, 0, (int) Math.min(buffer.length, remaining));
+                if (read < 0)
+                {
+                    break;
+                }
+                response.getOutputStream().write(buffer, 0, read);
+                remaining -= read;
+            }
+            response.getOutputStream().flush();
+        }
+        return true;
     }
     
     /**
@@ -474,6 +562,10 @@ public class ProfileFileController
                 return "video/x-msvideo";
             case "mov":
                 return "video/quicktime";
+            case "m4v":
+                return "video/x-m4v";
+            case "webm":
+                return "video/webm";
             
             // 默认
             default:

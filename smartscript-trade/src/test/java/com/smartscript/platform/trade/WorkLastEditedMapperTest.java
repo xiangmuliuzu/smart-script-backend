@@ -25,6 +25,7 @@ class WorkLastEditedMapperTest
         config.getTypeAliasRegistry().registerAlias(SysWork.class);
         parse(config, "mapper/trade/SysOrderMapper.xml");
         parse(config, "mapper/trade/SysInquiryMapper.xml");
+        parse(config, "mapper/content/AppAiWriteRecordMapper.xml");
         parse(config, "mapper/content/SysContentWorkMapper.xml");
 
         var order = new SysOrder();
@@ -41,6 +42,10 @@ class WorkLastEditedMapperTest
         assertTrue(activity.getSql().contains("order by activity.eventTime desc"));
         assertTimestampProjection(config, SysInquiryMapper.class, "selectInquiryList", inquiry, "work_last_edited_at", "i.buyer_id = ?");
         assertTimestampProjection(config, SysContentWorkMapper.class, "selectWorkListByAuthor", Map.of("authorId", 7L), "last_edited_at", "w.author_id = ?");
+        var purchases = config.getMappedStatement(SysOrderMapper.class.getName() + ".selectBuyerPurchases")
+                .getBoundSql(Map.of("buyerId", 7L, "filters", Map.of("purchaseStatus", "completed")));
+        assertTrue(purchases.getSql().contains("where o.buyer_id = ?") && purchases.getSql().contains("where i.buyer_id = ?"));
+        assertTrue(purchases.getSql().contains("not exists") && purchases.getSql().contains("limit 1"));
     }
 
     private static void assertTimestampProjection(Configuration config, Class<?> mapper, String method,

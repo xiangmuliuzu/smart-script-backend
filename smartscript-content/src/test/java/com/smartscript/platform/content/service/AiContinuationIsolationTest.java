@@ -50,6 +50,8 @@ class AiContinuationIsolationTest
         ReflectionTestUtils.setField(service, "aiModel", "test-model");
         when(identity.currentUserId()).thenReturn(101L);
         when(jdbc.queryForObject(anyString(), eq(Integer.class), any(Long.class))).thenReturn(100);
+        when(jdbc.update(anyString(), any(), any(), any())).thenReturn(1);
+        when(jdbc.update(anyString(), any(), any(), any(), any(), any())).thenReturn(1);
         when(client.write(anyString(), nullable(String.class), nullable(String.class)))
                 .thenReturn(new AiCallResult("synthetic story", 100, "test-model"));
         when(client.writeStream(anyString(), nullable(String.class), nullable(String.class), any()))

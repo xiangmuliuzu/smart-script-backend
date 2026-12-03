@@ -48,7 +48,7 @@
                      or w.title like concat('%', #{keyword}, '%'))
             </if>
         </where>
-        order by q.created_at desc
+        order by q.created_at desc, q.quote_id desc
     </select>
 
     <select id="selectQuoteById" parameterType="Long" resultMap="SysQuoteResult">

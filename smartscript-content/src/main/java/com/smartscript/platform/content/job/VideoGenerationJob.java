@@ -10,11 +10,12 @@ import org.springframework.stereotype.Component;
 import com.smartscript.platform.content.domain.SysWorkVideo;
 import com.smartscript.platform.content.exception.AiServiceUnavailableException;
 import com.smartscript.platform.content.mapper.SysWorkVideoMapper;
+import com.smartscript.platform.content.service.VideoAssetStorage;
 import com.smartscript.platform.content.service.VideoGenerationClient;
 import com.smartscript.platform.content.service.VideoGenerationClient.TaskResult;
 
 /**
- * 视频生成任务轮询：把方舟异步任务的进度回写到 sys_work_video。
+ * 视频生成任务轮询：把百炼异步任务的进度回写到 sys_work_video。
  *
  * 只处理 queued/running 且有任务 ID 的记录；查询失败时保持原状态，
  * 下一轮继续重试，避免网络抖动把任务误判为失败。
@@ -30,10 +31,14 @@ public class VideoGenerationJob
 
     private final VideoGenerationClient generationClient;
 
-    public VideoGenerationJob(SysWorkVideoMapper videoMapper, VideoGenerationClient generationClient)
+    private final VideoAssetStorage videoAssetStorage;
+
+    public VideoGenerationJob(SysWorkVideoMapper videoMapper, VideoGenerationClient generationClient,
+            VideoAssetStorage videoAssetStorage)
     {
         this.videoMapper = videoMapper;
         this.generationClient = generationClient;
+        this.videoAssetStorage = videoAssetStorage;
     }
 
     @Scheduled(fixedDelay = 15000, initialDelay = 20000)
@@ -89,7 +94,7 @@ public class VideoGenerationJob
             else
             {
                 patch.setGenerationStatus("succeeded");
-                patch.setVideoUrl(result.getVideoUrl());
+                patch.setVideoUrl(persistVideo(video.getVideoId(), result.getVideoUrl()));
                 patch.setGenerationError("");
             }
         }
@@ -106,5 +111,19 @@ public class VideoGenerationJob
         }
         videoMapper.updateVideo(patch);
         log.info("视频生成任务结束 videoId={} status={}", video.getVideoId(), status);
+    }
+
+    /** 上游地址是 24 小时临时签名，先转存 MinIO；转存失败仍用上游地址，不把成片判失败。 */
+    private String persistVideo(Long videoId, String upstreamUrl)
+    {
+        try
+        {
+            return videoAssetStorage.store(videoId, upstreamUrl);
+        }
+        catch (Exception e)
+        {
+            log.warn("成片转存失败，暂用上游地址 videoId={}：{}", videoId, e.getClass().getSimpleName());
+            return upstreamUrl;
+        }
     }
 }

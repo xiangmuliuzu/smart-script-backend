@@ -147,6 +147,14 @@ public class AppWorkGenJobController
         return AppApiResponse.ok(job == null ? null : progress(job));
     }
 
+    /** 当前登录用户跨作品最近一条进行中/暂停任务（全局悬浮球轮询）。 */
+    @GetMapping("/gen-jobs/active")
+    public AppApiResponse<Map<String, Object>> active()
+    {
+        WorkGenJob job = jobService.latestActive(identityProvider.currentUserId());
+        return AppApiResponse.ok(job == null ? null : progress(job));
+    }
+
     /** 任务进度。 */
     @GetMapping("/works/{workId}/gen-jobs/{jobId}")
     public AppApiResponse<Map<String, Object>> get(@PathVariable Long workId, @PathVariable Long jobId)

@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smartscript.platform.content.mapper.VisualModelMapper">
+
+    <resultMap type="com.smartscript.platform.content.domain.VisualModel" id="VisualModelResult">
+        <id     property="modelId"     column="model_id" />
+        <result property="modelKey"    column="model_key" />
+        <result property="displayName" column="display_name" />
+        <result property="modelType"   column="model_type" />
+        <result property="provider"    column="provider" />
+        <result property="freeQuota"   column="free_quota" />
+        <result property="priceNote"   column="price_note" />
+        <result property="defaultSize" column="default_size" />
+        <result property="durationSeconds" column="duration_seconds" />
+        <result property="status"      column="status" />
+        <result property="isDefault"   column="is_default" />
+        <result property="sort"        column="sort" />
+        <result property="remark"      column="remark" />
+        <result property="createTime"  column="create_time" />
+        <result property="updateTime"  column="update_time" />
+    </resultMap>
+
+    <sql id="selectVisualModelVo">
+        select model_id, model_key, display_name, model_type, provider, free_quota, price_note,
+               default_size, duration_seconds, status, is_default, sort, remark, create_time, update_time
+        from sys_visual_model
+    </sql>
+
+    <select id="selectVisualModelList" parameterType="com.smartscript.platform.content.domain.VisualModel"
+            resultMap="VisualModelResult">
+        <include refid="selectVisualModelVo" />
+        <where>
+            <if test="modelKey != null and modelKey != ''">
+                and model_key like concat('%', #{modelKey}, '%')
+            </if>
+            <if test="displayName != null and displayName != ''">
+                and display_name like concat('%', #{displayName}, '%')
+            </if>
+            <if test="modelType != null and modelType != ''">
+                and model_type = #{modelType}
+            </if>
+            <if test="status != null and status != ''">
+                and status = #{status}
+            </if>
+        </where>
+        order by model_type asc, is_default desc, sort asc, model_id asc
+    </select>
+
+    <select id="selectVisualModelById" parameterType="Long" resultMap="VisualModelResult">
+        <include refid="selectVisualModelVo" />
+        where model_id = #{modelId}
+    </select>
+
+    <select id="selectVisualModelByKey" resultMap="VisualModelResult">
+        <include refid="selectVisualModelVo" />
+        where model_key = #{modelKey} and model_type = #{modelType}
+        limit 1
+    </select>
+
+    <select id="selectEnabledVisualModelList" resultMap="VisualModelResult">
+        <include refid="selectVisualModelVo" />
+        where status = '0'
+        <if test="modelType != null and modelType != ''">
+            and model_type = #{modelType}
+        </if>
+        order by is_default desc, sort asc, model_id asc
+    </select>
+
+    <select id="checkModelKeyUnique" resultMap="VisualModelResult">
+        <include refid="selectVisualModelVo" />
+        where model_key = #{modelKey} and model_type = #{modelType}
+        <if test="excludeId != null">
+            and model_id != #{excludeId}
+        </if>
+        limit 1
+    </select>
+
+    <insert id="insertVisualModel" parameterType="com.smartscript.platform.content.domain.VisualModel"
+            useGeneratedKeys="true" keyProperty="modelId">
+        insert into sys_visual_model
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+            <if test="modelKey != null">model_key,</if>
+            <if test="displayName != null">display_name,</if>
+            <if test="modelType != null">model_type,</if>
+            <if test="provider != null">provider,</if>
+            <if test="freeQuota != null">free_quota,</if>
+            <if test="priceNote != null">price_note,</if>
+            <if test="defaultSize != null">default_size,</if>
+            <if test="durationSeconds != null">duration_seconds,</if>
+            <if test="status != null">status,</if>
+            <if test="isDefault != null">is_default,</if>
+            <if test="sort != null">sort,</if>
+            <if test="remark != null">remark,</if>
+            create_time
+        </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+            <if test="modelKey != null">#{modelKey},</if>
+            <if test="displayName != null">#{displayName},</if>
+            <if test="modelType != null">#{modelType},</if>
+            <if test="provider != null">#{provider},</if>
+            <if test="freeQuota != null">#{freeQuota},</if>
+            <if test="priceNote != null">#{priceNote},</if>
+            <if test="defaultSize != null">#{defaultSize},</if>
+            <if test="durationSeconds != null">#{durationSeconds},</if>
+            <if test="status != null">#{status},</if>
+            <if test="isDefault != null">#{isDefault},</if>
+            <if test="sort != null">#{sort},</if>
+            <if test="remark != null">#{remark},</if>
+            NOW()
+        </trim>
+    </insert>
+
+    <update id="updateVisualModel" parameterType="com.smartscript.platform.content.domain.VisualModel">
+        update sys_visual_model
+        <trim prefix="SET" suffixOverrides=",">
+            <if test="modelKey != null">model_key = #{modelKey},</if>
+            <if test="displayName != null">display_name = #{displayName},</if>
+            <if test="modelType != null">model_type = #{modelType},</if>
+            <if test="provider != null">provider = #{provider},</if>
+            <if test="freeQuota != null">free_quota = #{freeQuota},</if>
+            <if test="priceNote != null">price_note = #{priceNote},</if>
+            <if test="defaultSize != null">default_size = #{defaultSize},</if>
+            <if test="durationSeconds != null">duration_seconds = #{durationSeconds},</if>
+            <if test="status != null">status = #{status},</if>
+            <if test="isDefault != null">is_default = #{isDefault},</if>
+            <if test="sort != null">sort = #{sort},</if>
+            <if test="remark != null">remark = #{remark},</if>
+            update_time = NOW()
+        </trim>
+        where model_id = #{modelId}
+    </update>
+
+    <delete id="deleteVisualModelById" parameterType="Long">
+        delete from sys_visual_model where model_id = #{modelId}
+    </delete>
+
+    <update id="clearDefaultFlag">
+        update sys_visual_model set is_default = 0
+        where model_type = #{modelType} and is_default = 1
+    </update>
+
+    <update id="markDefault">
+        update sys_visual_model set is_default = 1, update_time = NOW()
+        where model_id = #{modelId}
+    </update>
+
+</mapper>
