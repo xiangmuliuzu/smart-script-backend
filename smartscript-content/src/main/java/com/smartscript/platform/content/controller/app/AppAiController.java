@@ -85,15 +85,18 @@ public class AppAiController
     private final ChapterDraftService chapters;
     private final AiPromptService aiPromptService;
     private final GalleryAssetService galleryAssetService;
+    private final com.smartscript.platform.content.service.impl.AiImageService imageService;
 
     public AppAiController(IAiWriteService aiWriteService, BlueprintService blueprints, ChapterDraftService chapters,
-            AiPromptService aiPromptService, GalleryAssetService galleryAssetService)
+            AiPromptService aiPromptService, GalleryAssetService galleryAssetService,
+            com.smartscript.platform.content.service.impl.AiImageService imageService)
     {
         this.aiWriteService = aiWriteService;
         this.blueprints = blueprints;
         this.chapters = chapters;
         this.aiPromptService = aiPromptService;
         this.galleryAssetService = galleryAssetService;
+        this.imageService = imageService;
     }
 
     @PostMapping(value = "/blueprint/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -552,6 +555,36 @@ public class AppAiController
             @RequestParam(required = false, defaultValue = "20") int pageSize)
     {
         return structuredResponse(() -> galleryAssetService.listCharacterAssets(style, keyword, page, pageSize));
+    }
+
+    /**
+     * AI 生图代理：服务端调方舟 Seedream 并把结果转存 /profile（App / PC 共用）。
+     *
+     * 密钥只在 sys_ai_channel 渠道配置里，客户端不接触；arkUrl 为方舟直链（24h 失效，
+     * 图生图续链可用），url 是转存后的永久相对地址，客户端按 MEDIA/BASE 域名解析。
+     *
+     * @param body {prompt 必填, negativePrompt/negative_prompt 可选, size 可选(默认 2K),
+     *             refs 可选(≤4 张：http(s)/data:image//profile 相对地址),
+     *             model 可选, channelId 可选}
+     * @return data = {url, arkUrl, model}；提示词为空 400；渠道未配置/方舟失败 503
+     */
+    @PostMapping("/generate-image")
+    @SuppressWarnings("unchecked")
+    public AppApiResponse<Map<String, Object>> generateImage(@RequestBody(required = false) Map<String, Object> body)
+    {
+        String prompt = trimToNull(asString(body, "prompt"));
+        String negative = trimToNull(asString(body, "negativePrompt", "negative_prompt"));
+        String size = trimToNull(asString(body, "size"));
+        String model = trimToNull(asString(body, "model"));
+        Long channelId = asLong(body, "channelId", "channel_id");
+        List<String> refs = List.of();
+        Object rawRefs = body == null ? null : body.get("refs");
+        if (rawRefs instanceof List<?> list)
+        {
+            refs = list.stream().filter(java.util.Objects::nonNull).map(String::valueOf).toList();
+        }
+        final List<String> refList = refs;
+        return structuredResponse(() -> imageService.generate(prompt, negative, size, refList, model, channelId));
     }
 
     /**
