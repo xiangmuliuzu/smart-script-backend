@@ -45,6 +45,7 @@ import com.smartscript.platform.content.service.AiPromptService;
 import com.smartscript.platform.content.service.IAiWriteService;
 import com.smartscript.platform.content.service.impl.BlueprintService;
 import com.smartscript.platform.content.service.impl.ChapterDraftService;
+import com.smartscript.platform.content.service.impl.GalleryAssetService;
 
 /**
  * App AI 辅助创作（B 模块，接口文档 2.9.10~2.9.13 表2-120 ~ 表2-123）。
@@ -83,14 +84,16 @@ public class AppAiController
     private final BlueprintService blueprints;
     private final ChapterDraftService chapters;
     private final AiPromptService aiPromptService;
+    private final GalleryAssetService galleryAssetService;
 
     public AppAiController(IAiWriteService aiWriteService, BlueprintService blueprints, ChapterDraftService chapters,
-            AiPromptService aiPromptService)
+            AiPromptService aiPromptService, GalleryAssetService galleryAssetService)
     {
         this.aiWriteService = aiWriteService;
         this.blueprints = blueprints;
         this.chapters = chapters;
         this.aiPromptService = aiPromptService;
+        this.galleryAssetService = galleryAssetService;
     }
 
     @PostMapping(value = "/blueprint/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -476,11 +479,32 @@ public class AppAiController
      * 只返回生图链路需要的 ai.image.* 分组，取当前生效模板原文（库内 status=0 优先，
      * 缺失/停用回落内置默认）；占位符 {{name}} 原样下发，由前端渲染填充。
      *
+     * @param styleId 可选画风编号；传入时返回该画风的提示词组（仅已配置 key），
+     *                未配置或画风停用时返回空列表，由前端回落默认组
      * @return data = [{promptKey, variables, content}, ...]
      */
     @GetMapping("/image-prompts")
-    public AppApiResponse<List<Map<String, Object>>> imagePrompts()
+    public AppApiResponse<List<Map<String, Object>>> imagePrompts(
+            @RequestParam(required = false) Long styleId)
     {
+        if (styleId != null && styleId > 0)
+        {
+            List<Map<String, Object>> styleRows = new java.util.ArrayList<>();
+            for (Map<String, Object> row : galleryAssetService.listStylePrompts(styleId))
+            {
+                String key = String.valueOf(row.get("promptKey"));
+                AiPrompts.Def def = AiPrompts.def(key);
+                if (def == null)
+                {
+                    continue;
+                }
+                styleRows.add(Map.of(
+                        "promptKey", key,
+                        "variables", def.getVariables() == null ? "" : def.getVariables(),
+                        "content", String.valueOf(row.get("content"))));
+            }
+            return AppApiResponse.ok(styleRows);
+        }
         List<Map<String, Object>> list = new java.util.ArrayList<>();
         for (String key : new String[] {
                 AiPrompts.IMAGE_CHARACTER_FRONT, AiPrompts.IMAGE_CHARACTER_REF,
@@ -498,6 +522,36 @@ public class AppAiController
                     "content", aiPromptService.template(key)));
         }
         return AppApiResponse.ok(list);
+    }
+
+    /**
+     * 生图画风列表（管理端自建，仅启用项），供三视图生成时选择提示词组。
+     *
+     * @return data = [{styleId, styleName}, ...]，按 sort 升序
+     */
+    @GetMapping("/image-styles")
+    public AppApiResponse<List<Map<String, Object>>> imageStyles()
+    {
+        return AppApiResponse.ok(galleryAssetService.listEnabledStyles());
+    }
+
+    /**
+     * 图库免费素材（人物三视图），供创作者端「从图库选择」使用，不产生 AI 调用、不扣积分。
+     *
+     * @param style    可选风格筛选：2d / 3d_anime / photorealistic / semi_realistic
+     * @param keyword  可选名称模糊搜索
+     * @param page     页码（默认 1）
+     * @param pageSize 每页条数（默认 20，上限 100）
+     * @return data = [{id, name, style, imageUrl}, ...]
+     */
+    @GetMapping("/gallery-assets")
+    public AppApiResponse<List<Map<String, Object>>> galleryAssets(
+            @RequestParam(required = false) String style,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false, defaultValue = "1") int page,
+            @RequestParam(required = false, defaultValue = "20") int pageSize)
+    {
+        return structuredResponse(() -> galleryAssetService.listCharacterAssets(style, keyword, page, pageSize));
     }
 
     /**
