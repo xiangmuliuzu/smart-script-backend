@@ -55,6 +55,9 @@ public interface SysWorkVideoMapper
     /** 合集统计：视频数、已生成、审核中、已发布、总时长。 */
     Map<String, Object> selectCollectionSummary(@Param("workId") Long workId);
 
+    /** AI 生成记录：每条视频的生成时间、所用模型、时长与结果。 */
+    List<Map<String, Object>> selectGenerationRecords(@Param("workId") Long workId);
+
     /** 待轮询的生成任务（queued/running）。 */
     List<SysWorkVideo> selectPendingGenerations(@Param("limit") int limit);
 }

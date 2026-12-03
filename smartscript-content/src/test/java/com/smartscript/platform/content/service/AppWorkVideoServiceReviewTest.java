@@ -21,6 +21,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import com.smartscript.platform.content.domain.SysWorkReviewRecord;
 import com.smartscript.platform.content.domain.SysWorkVideo;
 import com.smartscript.platform.content.mapper.SysContentWorkMapper;
+import com.smartscript.platform.content.mapper.SysWorkChapterMapper;
 import com.smartscript.platform.content.mapper.SysWorkReviewRecordMapper;
 import com.smartscript.platform.content.mapper.SysWorkStoryboardMapper;
 import com.smartscript.platform.content.mapper.SysWorkVideoMapper;
@@ -39,9 +40,13 @@ class AppWorkVideoServiceReviewTest
     @Mock
     private SysWorkStoryboardMapper storyboardMapper;
     @Mock
+    private SysWorkChapterMapper chapterMapper;
+    @Mock
     private SysWorkReviewRecordMapper reviewRecordMapper;
     @Mock
     private VideoGenerationClient generationClient;
+    @Mock
+    private VideoAssetStorage videoAssetStorage;
 
     @InjectMocks
     private AppWorkVideoServiceImpl service;

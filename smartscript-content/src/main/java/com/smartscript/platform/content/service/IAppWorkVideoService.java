@@ -3,8 +3,11 @@ package com.smartscript.platform.content.service;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.web.multipart.MultipartFile;
+
 import com.smartscript.platform.content.dto.AppWorkVideoCreateDto;
 import com.smartscript.platform.content.dto.AppWorkVideoUpdateDto;
+import com.smartscript.platform.content.dto.AppWorkVideoUploadDto;
 
 /** 创作者视频目录服务。 */
 public interface IAppWorkVideoService
@@ -17,9 +20,18 @@ public interface IAppWorkVideoService
     /** 单个合集：作品信息、视频列表与统计。 */
     Map<String, Object> getCollectionDetail(Long ownerId, Long workId);
 
+    /** 某部剧本的 AI 生成视频记录（含所用模型、时长与结果）。 */
+    List<Map<String, Object>> listGenerationRecords(Long ownerId, Long workId);
+
     Map<String, Object> videoStatistics(Long ownerId);
 
+    /** 生成视频可选的模型（启用的 video 模型，含免费额度与计费说明）。 */
+    List<Map<String, Object>> listVideoModels();
+
     Map<String, Object> createVideo(Long ownerId, AppWorkVideoCreateDto form);
+
+    /** 创作者上传自有成片：归入剧本（可分镜可不分镜），直接可提交审核。 */
+    Map<String, Object> createUploadedVideo(Long ownerId, AppWorkVideoUploadDto form, MultipartFile file);
 
     Map<String, Object> getVideoDetail(Long ownerId, Long videoId);
 

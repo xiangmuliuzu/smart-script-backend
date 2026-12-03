@@ -70,7 +70,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		v.create_time          AS createTime,
 		v.update_time          AS updateTime,
 		w.title                AS workTitle,
-		s.chapter_title        AS chapterTitle
+		coalesce(s.chapter_title, c.chapter_title) AS chapterTitle
 	</sql>
 
 	<select id="selectVideoById" parameterType="Long" resultMap="SysWorkVideoResult">
@@ -84,6 +84,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		from sys_work_video v
 		left join sys_work w on v.work_id = w.work_id
 		left join sys_work_storyboard s on v.source_storyboard_id = s.storyboard_id and s.is_deleted = 0
+		left join sys_work_chapter c on v.source_chapter_id = c.chapter_id
 		where v.video_id = #{videoId} and v.is_deleted = 0
 	</select>
 
@@ -92,6 +93,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		from sys_work_video v
 		left join sys_work w on v.work_id = w.work_id
 		left join sys_work_storyboard s on v.source_storyboard_id = s.storyboard_id and s.is_deleted = 0
+		left join sys_work_chapter c on v.source_chapter_id = c.chapter_id
 		where v.owner_id = #{ownerId} and v.is_deleted = 0
 		<if test="keyword != null and keyword != ''">
 			and (v.title like concat('%', #{keyword}, '%') or w.title like concat('%', #{keyword}, '%'))
@@ -256,15 +258,40 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 			v.generation_error     AS generationError,
 			v.source_storyboard_id AS sourceStoryboardId,
 			v.source_chapter_id    AS sourceChapterId,
-			s.chapter_title        AS chapterTitle,
+			coalesce(s.chapter_title, c.chapter_title) AS chapterTitle,
 			s.status               AS storyboardStatus,
 			v.create_time          AS createTime,
 			v.update_time          AS updateTime,
 			v.published_at         AS publishedAt
 		from sys_work_video v
 		left join sys_work_storyboard s on v.source_storyboard_id = s.storyboard_id and s.is_deleted = 0
+		left join sys_work_chapter c on v.source_chapter_id = c.chapter_id
 		where v.work_id = #{workId} and v.is_deleted = 0
 		order by v.video_id asc
+	</select>
+
+	<select id="selectGenerationRecords" resultType="java.util.Map">
+		select
+			v.video_id          AS videoId,
+			v.video_no          AS videoNo,
+			v.title             AS title,
+			v.source_chapter_id AS sourceChapterId,
+			coalesce(s.chapter_title, c.chapter_title) AS chapterTitle,
+			v.duration_seconds  AS durationSeconds,
+			v.generation_status AS generationStatus,
+			v.generation_error  AS generationError,
+			v.create_time       AS createTime,
+			v.update_time       AS updateTime,
+			case when v.generation_status = 'succeeded' and v.video_url is not null and v.video_url != ''
+				then 1 else 0 end AS hasVideo,
+			json_unquote(json_extract(ver.manifest_json, '$.modelName')) AS modelName,
+			json_unquote(json_extract(ver.manifest_json, '$.modelKey'))  AS modelKey
+		from sys_work_video v
+		left join sys_work_storyboard s on v.source_storyboard_id = s.storyboard_id and s.is_deleted = 0
+		left join sys_work_chapter c on v.source_chapter_id = c.chapter_id
+		left join sys_work_video_version ver on ver.version_id = v.current_version_id
+		where v.work_id = #{workId} and v.is_deleted = 0
+		order by v.video_id desc
 	</select>
 
 	<select id="selectCollectionSummary" resultType="java.util.Map">

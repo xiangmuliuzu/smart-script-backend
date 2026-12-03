@@ -20,9 +20,11 @@ import com.smartscript.platform.content.domain.SysWork;
 import com.smartscript.platform.content.domain.SysWorkStoryboard;
 import com.smartscript.platform.content.domain.SysWorkVideo;
 import com.smartscript.platform.content.domain.SysWorkVideoVersion;
+import com.smartscript.platform.content.domain.VisualModel;
 import com.smartscript.platform.content.dto.AppWorkVideoCreateDto;
 import com.smartscript.platform.content.exception.AiServiceUnavailableException;
 import com.smartscript.platform.content.mapper.SysContentWorkMapper;
+import com.smartscript.platform.content.mapper.SysWorkChapterMapper;
 import com.smartscript.platform.content.mapper.SysWorkReviewRecordMapper;
 import com.smartscript.platform.content.mapper.SysWorkStoryboardMapper;
 import com.smartscript.platform.content.mapper.SysWorkVideoMapper;
@@ -41,9 +43,15 @@ class AppWorkVideoServiceQueryTest
     @Mock
     private SysWorkStoryboardMapper storyboardMapper;
     @Mock
+    private SysWorkChapterMapper chapterMapper;
+    @Mock
     private SysWorkReviewRecordMapper reviewRecordMapper;
     @Mock
     private VideoGenerationClient generationClient;
+    @Mock
+    private IVisualModelService visualModelService;
+    @Mock
+    private VideoAssetStorage videoAssetStorage;
 
     @InjectMocks
     private AppWorkVideoServiceImpl service;
@@ -137,7 +145,9 @@ class AppWorkVideoServiceQueryTest
         ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
         verify(generationClient).submit(prompt.capture());
         assertTrue(prompt.getValue().contains("第一章"));
-        assertTrue(prompt.getValue().contains("--ratio 16:9"));
+        assertTrue(prompt.getValue().contains("字".repeat(70)));
+        // 万相只认自然语言提示词，方舟时代的 CLI 参数会污染画面描述
+        assertFalse(prompt.getValue().contains("--ratio"));
 
         ArgumentCaptor<SysWorkVideo> patches = ArgumentCaptor.forClass(SysWorkVideo.class);
         verify(videoMapper, times(2)).updateVideo(patches.capture());
@@ -208,7 +218,7 @@ class AppWorkVideoServiceQueryTest
         SysWorkStoryboard storyboard = storyboard(9001L, "分镜内容");
         givenNewVideo(storyboard);
         when(generationClient.submit(anyString()))
-                .thenThrow(new AiServiceUnavailableException("视频生成服务未配置，请设置 ARK_VIDEO_API_KEY"));
+                .thenThrow(new AiServiceUnavailableException("视频生成服务未配置，请设置 ALIYUN_VIDEO_API_KEY"));
         stubDetailReads(100L, null);
 
         AppWorkVideoCreateDto form = new AppWorkVideoCreateDto();
@@ -221,8 +231,65 @@ class AppWorkVideoServiceQueryTest
         verify(videoMapper, times(2)).updateVideo(patches.capture());
         SysWorkVideo failed = patches.getAllValues().get(1);
         assertEquals("failed", failed.getGenerationStatus());
-        assertTrue(failed.getGenerationError().contains("ARK_VIDEO_API_KEY"));
+        assertTrue(failed.getGenerationError().contains("ALIYUN_VIDEO_API_KEY"));
         assertNotNull(result.get("video"));
+    }
+
+    @Test
+    void create_选择模型时把模型标识与默认尺寸传给生成客户端()
+    {
+        SysWorkStoryboard storyboard = storyboard(9001L, "分镜内容");
+        givenNewVideo(storyboard);
+        VisualModel model = new VisualModel();
+        model.setModelKey("wanx2.1-t2v-turbo");
+        model.setDisplayName("万相 2.1 文生视频 Turbo");
+        model.setDefaultSize("832*480");
+        when(visualModelService.resolveVideoModel("wanx2.1-t2v-turbo")).thenReturn(model);
+        when(generationClient.submit(anyString(), anyString(), anyString(), nullable(Integer.class))).thenReturn("task-model");
+        stubDetailReads(100L, null);
+
+        AppWorkVideoCreateDto form = new AppWorkVideoCreateDto();
+        form.setStoryboardId(9001L);
+        form.setModel("wanx2.1-t2v-turbo");
+
+        service.createVideo(7L, form);
+
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(generationClient).submit(prompt.capture(), eq("wanx2.1-t2v-turbo"), eq("832*480"),
+                isNull(Integer.class));
+        assertTrue(prompt.getValue().contains("分镜内容"));
+
+        ArgumentCaptor<SysWorkVideoVersion> version = ArgumentCaptor.forClass(SysWorkVideoVersion.class);
+        verify(versionMapper).insertVersion(version.capture());
+        assertTrue(version.getValue().getManifestJson().contains("wanx2.1-t2v-turbo"));
+    }
+
+    @Test
+    void create_模型不可用时直接拒绝且不落库()
+    {
+        when(storyboardMapper.selectById(9001L)).thenReturn(storyboard(9001L, "分镜内容"));
+        givenOwnWork();
+        when(visualModelService.resolveVideoModel("gone-model"))
+                .thenThrow(new IllegalArgumentException("所选视频模型不可用，请重新选择"));
+
+        AppWorkVideoCreateDto form = new AppWorkVideoCreateDto();
+        form.setStoryboardId(9001L);
+        form.setModel("gone-model");
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> service.createVideo(7L, form));
+        assertEquals("所选视频模型不可用，请重新选择", ex.getMessage());
+        verify(videoMapper, never()).insertVideo(any());
+        verify(generationClient, never()).submit(anyString(), anyString(), anyString(), nullable(Integer.class));
+    }
+
+    @Test
+    void listVideoModels_返回视觉模型目录的可选项()
+    {
+        List<Map<String, Object>> options = List.of(Map.of("modelKey", "wan2.2-t2v-plus"));
+        when(visualModelService.listVideoModelOptions()).thenReturn(options);
+
+        assertSame(options, service.listVideoModels());
     }
 
     @Test
