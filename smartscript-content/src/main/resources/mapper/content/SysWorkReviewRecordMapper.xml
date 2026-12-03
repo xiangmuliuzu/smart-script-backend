@@ -60,6 +60,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		<foreach collection="workIds" item="wid" open="(" separator="," close=")">
 			#{wid}
 		</foreach>
+		  and r.review_id = (
+		      select recent.review_id from sys_review_record recent
+		      where recent.target_type = 'work' and recent.target_id = r.target_id
+		      order by recent.created_at desc, recent.review_id desc limit 1
+		  )
 		order by r.created_at desc, r.review_id desc
 	</select>
 

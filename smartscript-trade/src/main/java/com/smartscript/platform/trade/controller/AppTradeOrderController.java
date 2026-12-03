@@ -113,6 +113,19 @@ public class AppTradeOrderController
         return AppApiResponse.ok(Map.of("total", new PageInfo<>(rows).getTotal(), "rows", rows));
     }
 
+    @GetMapping("/purchases")
+    public AppApiResponse<Map<String, Object>> purchases(@RequestParam Map<String, String> params,
+            @RequestParam(defaultValue = "1") int pageNum, @RequestParam(defaultValue = "9") int pageSize)
+    {
+        Map<String, Object> filters = new HashMap<>();
+        for (String key : List.of("keyword", "license", "purchaseStatus", "category", "sort", "editedFrom", "editedThrough"))
+        {
+            String value = params.get(key);
+            if (value != null && !value.isBlank()) filters.put(key, value.trim());
+        }
+        return AppApiResponse.ok(orderService.listBuyerPurchases(currentUserId(), filters, pageNum, pageSize));
+    }
+
     /**
      * 订单详情。校验当前用户是该订单的买方或卖方。
      */

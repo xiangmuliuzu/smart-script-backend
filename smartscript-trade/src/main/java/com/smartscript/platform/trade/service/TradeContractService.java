@@ -172,7 +172,8 @@ public class TradeContractService
      * @param pageSize 每页条数
      * @return {total, list}
      */
-    public Map<String, Object> listContracts(Long userId, String role, String status, String keyword, int pageNum, int pageSize)
+    public Map<String, Object> listContracts(Long userId, String role, String status, String keyword,
+                                             Long contractId, int pageNum, int pageSize)
     {
         StringBuilder where = new StringBuilder(" WHERE 1 = 1 ");
         java.util.List<Object> args = new java.util.ArrayList<>();
@@ -191,6 +192,11 @@ public class TradeContractService
             where.append(" AND (c.buyer_id = ? OR c.seller_id = ?) ");
             args.add(userId);
             args.add(userId);
+        }
+        if (contractId != null)
+        {
+            where.append(" AND c.contract_id = ? ");
+            args.add(contractId);
         }
         if (status != null && !status.isBlank())
         {
@@ -212,12 +218,12 @@ public class TradeContractService
 
         Long total = jdbc.queryForObject("SELECT COUNT(*)" + CONTRACT_LIST_FROM + where, Long.class, args.toArray());
         int size = Math.max(1, Math.min(pageSize, 100));
-        int offset = Math.max(0, pageNum - 1) * size;
+        long offset = (Math.max(1L, pageNum) - 1) * size;
         java.util.List<Object> listArgs = new java.util.ArrayList<>(args);
         listArgs.add(size);
         listArgs.add(offset);
         java.util.List<Map<String, Object>> list = jdbc.queryForList(
-                CONTRACT_LIST_SELECT + where + " ORDER BY c.created_at DESC LIMIT ? OFFSET ?", listArgs.toArray());
+                CONTRACT_LIST_SELECT + where + " ORDER BY c.created_at DESC, c.contract_id DESC LIMIT ? OFFSET ?", listArgs.toArray());
         for (Map<String, Object> row : list)
         {
             guardArtifacts(row);

@@ -1,5 +1,7 @@
 package com.smartscript.platform.review.controller;
 
+import com.github.pagehelper.PageHelper;
+import com.github.pagehelper.PageInfo;
 import com.ruoyi.common.annotation.Anonymous;
 import com.smartscript.platform.review.domain.*;
 import com.smartscript.platform.review.mapper.*;
@@ -133,10 +135,13 @@ public class AppWelfareController {
      * 积分明细（按时间倒序）
      */
     @GetMapping("/points/records")
-    public Map<String, Object> pointsRecords(@RequestParam("userId") Long userId) {
+    public Map<String, Object> pointsRecords(@RequestParam("userId") Long userId,
+            @RequestParam(required = false) Integer pageNum,
+            @RequestParam(defaultValue = "20") int pageSize) {
         if (userId == null) return fail(400, "userId 必填");
         PointsRecord q = new PointsRecord();
         q.setUserId(userId);
+        if (pageNum != null) PageHelper.startPage(Math.max(1, pageNum), Math.max(1, Math.min(50, pageSize)));
         List<PointsRecord> records = pointsRecordMapper.selectPointsRecordList(q);
         List<Map<String, Object>> list = new ArrayList<>();
         for (PointsRecord r : records) {
@@ -152,6 +157,7 @@ public class AppWelfareController {
         }
         Map<String, Object> data = new HashMap<>();
         data.put("records", list);
+        data.put("total", new PageInfo<>(records).getTotal());
         return ok(data);
     }
 

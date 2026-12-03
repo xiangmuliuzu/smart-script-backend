@@ -47,12 +47,13 @@ public class AppContractController
     public AjaxResult list(@RequestParam(value = "role", required = false) String role,
                            @RequestParam(value = "status", required = false) String status,
                            @RequestParam(value = "keyword", required = false) String keyword,
+                           @RequestParam(value = "contractId", required = false) Long contractId,
                            @RequestParam(value = "pageNum", defaultValue = "1") Integer pageNum,
                            @RequestParam(value = "pageSize", defaultValue = "10") Integer pageSize)
     {
         try
         {
-            return success(contractService.listContracts(currentUserId(), role, status, keyword, pageNum, pageSize));
+            return success(contractService.listContracts(currentUserId(), role, status, keyword, contractId, pageNum, pageSize));
         }
         catch (Exception e)
         {

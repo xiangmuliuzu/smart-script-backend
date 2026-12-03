@@ -12,6 +12,7 @@ public class CopyrightAssetDto
     private String workType;
     private String status;
     private String summary;
+    private String cover;
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     private Date createTime;
@@ -74,6 +75,16 @@ public class CopyrightAssetDto
     public void setSummary(String summary)
     {
         this.summary = summary;
+    }
+
+    public String getCover()
+    {
+        return cover;
+    }
+
+    public void setCover(String cover)
+    {
+        this.cover = cover;
     }
 
     public Date getCreateTime()

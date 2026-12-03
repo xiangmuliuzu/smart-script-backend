@@ -46,6 +46,7 @@ public interface SysWorkChapterMapper
      * @return 章节集合（按 chapter_no 升序）
      */
     public List<SysWorkChapter> selectChapterListWithContentByWorkId(Long workId);
+    List<SysWorkChapter> selectChapterListForEditor(@Param("workId") Long workId, @Param("chapterId") Long chapterId);
 
     /**
      * 查询作品最大章节序号

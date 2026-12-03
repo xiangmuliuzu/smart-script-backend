@@ -39,7 +39,7 @@
                 AND status = CASE #{status} WHEN 'enabled' THEN 1 ELSE 0 END
             </if>
         </where>
-        ORDER BY sort ASC, created_at DESC
+        ORDER BY sort ASC, created_at DESC, rule_id DESC
     </select>
 
     <select id="selectAiReviewRuleById" parameterType="Long" resultMap="AiReviewRuleResult">

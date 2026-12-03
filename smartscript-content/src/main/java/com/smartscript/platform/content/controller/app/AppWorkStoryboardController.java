@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import com.smartscript.platform.api.AppApiResponse;
 import com.smartscript.platform.content.domain.SysWorkStoryboard;
@@ -32,9 +33,13 @@ public class AppWorkStoryboardController
     }
 
     @GetMapping
-    public AppApiResponse<List<AppStoryboardDto>> list(@PathVariable Long workId)
+    public AppApiResponse<List<AppStoryboardDto>> list(@PathVariable Long workId,
+            @RequestParam(defaultValue = "true") boolean includeContent,
+            @RequestParam(required = false) Long chapterId,
+            @RequestParam(required = false) Long storyboardId)
     {
-        return AppApiResponse.ok(storyboardService.list(identityProvider.currentUserId(), workId));
+        return AppApiResponse.ok(storyboardService.list(identityProvider.currentUserId(), workId,
+                includeContent, chapterId, storyboardId));
     }
 
     /** 作品详情页公开展示审核通过的分镜数量。 */

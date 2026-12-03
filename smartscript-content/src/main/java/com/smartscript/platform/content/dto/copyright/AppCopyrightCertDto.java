@@ -19,6 +19,7 @@ public class AppCopyrightCertDto
 
     /** 作品名称 */
     private String workName;
+    private String workCover;
 
     /** 权利人用户ID */
     private Long userId;
@@ -79,6 +80,9 @@ public class AppCopyrightCertDto
     public void setWorkName(String workName) {
         this.workName = workName;
     }
+
+    public String getWorkCover() { return workCover; }
+    public void setWorkCover(String workCover) { this.workCover = workCover; }
 
     public Long getUserId() {
         return userId;

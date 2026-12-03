@@ -20,6 +20,7 @@ import com.ruoyi.common.utils.StringUtils;
 import com.smartscript.platform.content.domain.SysCopyrightApplication;
 import com.smartscript.platform.content.domain.SysCopyrightCenterConfig;
 import com.smartscript.platform.content.domain.SysWork;
+import com.smartscript.platform.content.dto.AppPageResult;
 import com.smartscript.platform.content.dto.copyright.AppCopyrightApplyRequest;
 import com.smartscript.platform.content.dto.copyright.AppCopyrightFeeQuoteDto;
 import com.smartscript.platform.content.dto.copyright.AppCopyrightPayOrderDto;
@@ -214,14 +215,12 @@ public class CopyrightPayOrderServiceImpl implements ICopyrightPayOrderService
     }
 
     @Override
-    public List<AppCopyrightPayOrderDto> listOpenPayOrders(Long userId, String workName)
+    public AppPageResult<AppCopyrightPayOrderDto> pageOpenPayOrders(
+            Long userId, String workName, int offset, int limit)
     {
         closeExpiredOrders();
         StringBuilder sql = new StringBuilder(
-                "SELECT o.pay_order_id,o.pay_no,o.user_id,o.work_id,o.config_id,o.copyright_center,"
-                        + "o.word_count,o.fee_amount,o.status,o.expire_time,o.apply_id,o.payload_json,"
-                        + "o.create_time,w.title AS work_name,c.center_name "
-                        + "FROM sys_copyright_pay_order o "
+                " FROM sys_copyright_pay_order o "
                         + "LEFT JOIN sys_work w ON w.work_id=o.work_id "
                         + "LEFT JOIN sys_copyright_center_config c ON c.config_id=o.config_id "
                         + "WHERE o.user_id=? AND o.status IN ('unpaid','paying') ");
@@ -232,8 +231,15 @@ public class CopyrightPayOrderServiceImpl implements ICopyrightPayOrderService
             sql.append("AND w.title LIKE ? ");
             args.add("%" + workName.trim() + "%");
         }
-        sql.append("ORDER BY o.create_time DESC");
-        List<Map<String, Object>> rows = jdbc.queryForList(sql.toString(), args.toArray());
+        long total = jdbc.queryForObject("SELECT count(*)" + sql, Long.class, args.toArray());
+        if (offset >= total) return AppPageResult.of(total, List.of());
+        args.add(limit);
+        args.add(offset);
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT o.pay_order_id,o.pay_no,o.user_id,o.work_id,o.config_id,o.copyright_center,"
+                        + "o.word_count,o.fee_amount,o.status,o.expire_time,o.apply_id,o.payload_json,"
+                        + "o.create_time,w.title AS work_name,c.center_name" + sql
+                        + "ORDER BY o.create_time DESC, o.pay_order_id DESC LIMIT ? OFFSET ?", args.toArray());
         List<AppCopyrightPayOrderDto> list = new ArrayList<>(rows.size());
         for (Map<String, Object> row : rows)
         {
@@ -250,7 +256,7 @@ public class CopyrightPayOrderServiceImpl implements ICopyrightPayOrderService
             }
             list.add(dto);
         }
-        return list;
+        return AppPageResult.of(total, list);
     }
 
     @Override

@@ -129,7 +129,7 @@ class EnterpriseAgentToolRegistryTest
         approved.setContent("SECRET STORYBOARD BODY");
         var pending = new AppStoryboardDto();
         pending.setStatus("pending");
-        when(boards.list(null, 6L)).thenReturn(List.of(approved, pending));
+        when(boards.list(null, 6L, false, null, null)).thenReturn(List.of(approved, pending));
 
         var result = tools.execute("get_work_preview", "{\"workId\":6}", 1001);
         var publicChapters = rows(result.data(), "chapters");

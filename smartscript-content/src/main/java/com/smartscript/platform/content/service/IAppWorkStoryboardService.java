@@ -7,7 +7,7 @@ import com.smartscript.platform.content.dto.AppStoryboardDto;
 /** App/PC 创作者端作品分镜目录服务。 */
 public interface IAppWorkStoryboardService
 {
-    List<AppStoryboardDto> list(Long userId, Long workId);
+    List<AppStoryboardDto> list(Long userId, Long workId, boolean includeContent, Long chapterId, Long storyboardId);
 
     int countPublic(Long workId);
 

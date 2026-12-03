@@ -1,5 +1,7 @@
 package com.smartscript.platform.review.controller;
 
+import com.github.pagehelper.PageHelper;
+import com.github.pagehelper.PageInfo;
 import com.smartscript.platform.review.domain.ReviewRecord;
 import com.smartscript.platform.review.service.ReviewService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,13 +26,16 @@ public class ReviewController {
      * 查询审核记录列表
      */
     @GetMapping("/list")
-    public Map<String, Object> list(ReviewRecord reviewRecord) {
+    public Map<String, Object> list(ReviewRecord reviewRecord,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "15") int pageSize) {
         Map<String, Object> result = new HashMap<>();
+        PageHelper.startPage(Math.max(1, page), Math.max(1, Math.min(100, pageSize)));
         List<ReviewRecord> list = reviewService.selectReviewRecordList(reviewRecord);
         result.put("code", 200);
         result.put("msg", "操作成功");
         result.put("rows", list);
-        result.put("total", list.size());
+        result.put("total", new PageInfo<>(list).getTotal());
         return result;
     }
 
@@ -128,8 +133,11 @@ public class ReviewController {
      * 审核日志查询
      */
     @GetMapping("/logs")
-    public Map<String, Object> logs(Long reviewId) {
+    public Map<String, Object> logs(Long reviewId,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "15") int pageSize) {
         Map<String, Object> result = new HashMap<>();
+        PageHelper.startPage(Math.max(1, page), Math.max(1, Math.min(100, pageSize)));
         java.util.List<com.smartscript.platform.review.domain.ReviewLog> logs = reviewService.selectReviewLogs(reviewId);
         java.util.List<Map<String, Object>> rows = new java.util.ArrayList<>();
         for (com.smartscript.platform.review.domain.ReviewLog l : logs) {
@@ -148,7 +156,7 @@ public class ReviewController {
         result.put("code", 200);
         result.put("msg", "操作成功");
         result.put("rows", rows);
-        result.put("total", rows.size());
+        result.put("total", new PageInfo<>(logs).getTotal());
         return result;
     }
 

@@ -4,6 +4,7 @@ import com.smartscript.platform.review.domain.ReviewRecord;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 审核记录Mapper接口
@@ -17,6 +18,8 @@ public interface ReviewRecordMapper {
      * 查询审核记录列表
      */
     List<ReviewRecord> selectReviewRecordList(ReviewRecord reviewRecord);
+
+    Map<String, Number> countAiReviewOutcomes();
 
     /**
      * 查询审核记录详情

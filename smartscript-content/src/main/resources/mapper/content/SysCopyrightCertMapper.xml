@@ -13,6 +13,7 @@
         <result property="applyTime" column="apply_time"/>
         <result property="certTime" column="cert_time"/>
         <result property="workName" column="work_name"/>
+        <result property="workCover" column="work_cover"/>
         <result property="userName" column="user_name"/>
         <result property="createTime" column="create_time"/>
         <result property="updateTime" column="update_time"/>
@@ -44,7 +45,7 @@
             c.cert_id, c.work_id, c.user_id, c.cert_no, c.blockchain_hash,
             c.cert_url, c.status, c.apply_time, c.cert_time,
             c.create_time, c.update_time, c.remark,
-            w.title AS work_name,
+            w.title AS work_name, w.cover AS work_cover,
             u.nick_name AS user_name
         FROM sys_copyright_cert c
         LEFT JOIN sys_work w ON c.work_id = w.work_id
