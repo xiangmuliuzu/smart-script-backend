@@ -1,0 +1,291 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smartscript.platform.content.mapper.SysWorkVideoMapper">
+
+	<!--
+	  依据：sql/smartscript_full_init.sql 的 sys_work_video。
+	  成片独立于剧本：work_id 只表示引用关系，status 不跟随 sys_work。
+	  一条视频对应一个来源分镜；同一作品的视频按 work_id 聚合成合集。
+	  is_deleted=0 表示未删除；列表与统计一律带归属过滤。
+	-->
+	<resultMap type="SysWorkVideo" id="SysWorkVideoResult">
+		<id     property="videoId"            column="video_id"            />
+		<result property="videoNo"            column="video_no"            />
+		<result property="workId"             column="work_id"             />
+		<result property="sourceStoryboardId" column="source_storyboard_id" />
+		<result property="sourceChapterId"    column="source_chapter_id"    />
+		<result property="ownerId"            column="owner_id"            />
+		<result property="title"              column="title"               />
+		<result property="coverUrl"           column="cover_url"           />
+		<result property="summary"            column="summary"             />
+		<result property="status"             column="status"              />
+		<result property="durationSeconds"    column="duration_seconds"    />
+		<result property="totalSize"          column="total_size"          />
+		<result property="videoUrl"           column="video_url"           />
+		<result property="generationTaskId"   column="generation_task_id"  />
+		<result property="generationStatus"   column="generation_status"   />
+		<result property="generationError"    column="generation_error"    />
+		<result property="currentVersionId"   column="current_version_id"  />
+		<result property="latestReviewId"     column="latest_review_id"    />
+		<result property="publishedAt"        column="published_at"        />
+		<result property="createBy"           column="create_by"           />
+		<result property="createTime"         column="create_time"         />
+		<result property="updateBy"           column="update_by"           />
+		<result property="updateTime"         column="update_time"         />
+		<result property="remark"             column="remark"              />
+		<result property="isDeleted"          column="is_deleted"          />
+	</resultMap>
+
+	<sql id="selectVideoColumns">
+		video_id, video_no, work_id, source_storyboard_id, source_chapter_id, owner_id,
+		title, cover_url, summary, status, duration_seconds, total_size,
+		video_url, generation_task_id, generation_status, generation_error,
+		current_version_id, latest_review_id, published_at,
+		create_by, create_time, update_by, update_time, remark, is_deleted
+	</sql>
+
+	<!-- 单行 / 列表共用列：Map 不走驼峰映射，每列必须显式别名 -->
+	<sql id="selectVideoRowColumns">
+		v.video_id             AS videoId,
+		v.video_no             AS videoNo,
+		v.work_id              AS workId,
+		v.source_storyboard_id AS sourceStoryboardId,
+		v.source_chapter_id    AS sourceChapterId,
+		v.owner_id             AS ownerId,
+		v.title                AS title,
+		v.cover_url            AS coverUrl,
+		v.summary              AS summary,
+		v.status               AS status,
+		v.duration_seconds     AS durationSeconds,
+		v.total_size           AS totalSize,
+		v.video_url            AS videoUrl,
+		v.generation_task_id   AS generationTaskId,
+		v.generation_status    AS generationStatus,
+		v.generation_error     AS generationError,
+		v.current_version_id   AS currentVersionId,
+		v.latest_review_id     AS latestReviewId,
+		v.published_at         AS publishedAt,
+		v.create_time          AS createTime,
+		v.update_time          AS updateTime,
+		w.title                AS workTitle,
+		s.chapter_title        AS chapterTitle
+	</sql>
+
+	<select id="selectVideoById" parameterType="Long" resultMap="SysWorkVideoResult">
+		select <include refid="selectVideoColumns" />
+		from sys_work_video
+		where video_id = #{videoId} and is_deleted = 0
+	</select>
+
+	<select id="selectVideoRowById" resultType="java.util.Map">
+		select <include refid="selectVideoRowColumns" />
+		from sys_work_video v
+		left join sys_work w on v.work_id = w.work_id
+		left join sys_work_storyboard s on v.source_storyboard_id = s.storyboard_id and s.is_deleted = 0
+		where v.video_id = #{videoId} and v.is_deleted = 0
+	</select>
+
+	<select id="selectVideoRows" resultType="java.util.Map">
+		select <include refid="selectVideoRowColumns" />
+		from sys_work_video v
+		left join sys_work w on v.work_id = w.work_id
+		left join sys_work_storyboard s on v.source_storyboard_id = s.storyboard_id and s.is_deleted = 0
+		where v.owner_id = #{ownerId} and v.is_deleted = 0
+		<if test="keyword != null and keyword != ''">
+			and (v.title like concat('%', #{keyword}, '%') or w.title like concat('%', #{keyword}, '%'))
+		</if>
+		<if test="status != null and status != ''">
+			and v.status = #{status}
+		</if>
+		order by v.update_time desc, v.video_id desc
+	</select>
+
+	<insert id="insertVideo" parameterType="SysWorkVideo" useGeneratedKeys="true" keyProperty="videoId">
+		insert into sys_work_video
+		<trim prefix="(" suffix=")" suffixOverrides=",">
+			<if test="videoNo != null">video_no,</if>
+			<if test="workId != null">work_id,</if>
+			<if test="sourceStoryboardId != null">source_storyboard_id,</if>
+			<if test="sourceChapterId != null">source_chapter_id,</if>
+			<if test="ownerId != null">owner_id,</if>
+			<if test="title != null">title,</if>
+			<if test="coverUrl != null">cover_url,</if>
+			<if test="summary != null">summary,</if>
+			<if test="status != null">status,</if>
+			<if test="durationSeconds != null">duration_seconds,</if>
+			<if test="totalSize != null">total_size,</if>
+			<if test="videoUrl != null">video_url,</if>
+			<if test="generationTaskId != null">generation_task_id,</if>
+			<if test="generationStatus != null">generation_status,</if>
+			<if test="generationError != null">generation_error,</if>
+			<if test="currentVersionId != null">current_version_id,</if>
+			<if test="latestReviewId != null">latest_review_id,</if>
+			<if test="publishedAt != null">published_at,</if>
+			<if test="createBy != null">create_by,</if>
+			<if test="updateBy != null">update_by,</if>
+			<if test="remark != null">remark,</if>
+			create_time, update_time,
+		</trim>
+		<trim prefix="values (" suffix=")" suffixOverrides=",">
+			<if test="videoNo != null">#{videoNo},</if>
+			<if test="workId != null">#{workId},</if>
+			<if test="sourceStoryboardId != null">#{sourceStoryboardId},</if>
+			<if test="sourceChapterId != null">#{sourceChapterId},</if>
+			<if test="ownerId != null">#{ownerId},</if>
+			<if test="title != null">#{title},</if>
+			<if test="coverUrl != null">#{coverUrl},</if>
+			<if test="summary != null">#{summary},</if>
+			<if test="status != null">#{status},</if>
+			<if test="durationSeconds != null">#{durationSeconds},</if>
+			<if test="totalSize != null">#{totalSize},</if>
+			<if test="videoUrl != null">#{videoUrl},</if>
+			<if test="generationTaskId != null">#{generationTaskId},</if>
+			<if test="generationStatus != null">#{generationStatus},</if>
+			<if test="generationError != null">#{generationError},</if>
+			<if test="currentVersionId != null">#{currentVersionId},</if>
+			<if test="latestReviewId != null">#{latestReviewId},</if>
+			<if test="publishedAt != null">#{publishedAt},</if>
+			<if test="createBy != null">#{createBy},</if>
+			<if test="updateBy != null">#{updateBy},</if>
+			<if test="remark != null">#{remark},</if>
+			now(), now(),
+		</trim>
+	</insert>
+
+	<update id="updateVideo" parameterType="SysWorkVideo">
+		update sys_work_video
+		<set>
+			<if test="title != null">title = #{title},</if>
+			<if test="summary != null">summary = #{summary},</if>
+			<if test="coverUrl != null">cover_url = #{coverUrl},</if>
+			<if test="status != null">status = #{status},</if>
+			<if test="durationSeconds != null">duration_seconds = #{durationSeconds},</if>
+			<if test="videoUrl != null">video_url = #{videoUrl},</if>
+			<if test="generationTaskId != null">generation_task_id = #{generationTaskId},</if>
+			<if test="generationStatus != null">generation_status = #{generationStatus},</if>
+			<if test="generationError != null">generation_error = #{generationError},</if>
+			<if test="currentVersionId != null">current_version_id = #{currentVersionId},</if>
+			<if test="latestReviewId != null">latest_review_id = #{latestReviewId},</if>
+			<if test="publishedAt != null">published_at = #{publishedAt},</if>
+			<if test="updateBy != null">update_by = #{updateBy},</if>
+			update_time = now()
+		</set>
+		where video_id = #{videoId} and is_deleted = 0
+	</update>
+
+	<update id="softDeleteVideo">
+		update sys_work_video
+		set is_deleted = 1, update_time = now()
+		where video_id = #{videoId} and is_deleted = 0
+	</update>
+
+	<!-- 提交审核的原子闸门：并发提交时只有一个事务能把可提交状态改成 reviewing。 -->
+	<update id="updateStatusIfSubmittable">
+		update sys_work_video
+		set status = 'reviewing', update_time = now()
+		where video_id = #{videoId} and is_deleted = 0
+		  and status in ('draft', 'revision', 'rejected')
+	</update>
+
+	<select id="countByNoPrefix" resultType="int">
+		select count(1) from sys_work_video where video_no like concat(#{prefix}, '%')
+	</select>
+
+	<select id="selectStatistics" resultType="java.util.Map">
+		select
+			coalesce(sum(case when v.status = 'published' then 1 else 0 end), 0) as finishedCount,
+			coalesce(sum(case when v.status in ('draft','revision','rejected','approved') then 1 else 0 end), 0) as producingCount,
+			coalesce(sum(case when v.status = 'reviewing' then 1 else 0 end), 0) as reviewingCount,
+			coalesce(sum(v.duration_seconds), 0) as totalDurationSeconds
+		from sys_work_video v
+		where v.owner_id = #{ownerId} and v.is_deleted = 0
+	</select>
+
+	<!-- 合集 = 同一作品下的全部视频；关键词与状态在聚合之后过滤，避免把统计裁掉。 -->
+	<select id="selectCollectionRows" resultType="java.util.Map">
+		select
+			w.work_id                                            AS workId,
+			w.title                                              AS title,
+			w.cover                                              AS cover,
+			w.summary                                            AS summary,
+			count(v.video_id)                                    AS videoCount,
+			coalesce(sum(v.duration_seconds), 0)                 AS totalDurationSeconds,
+			coalesce(sum(case when v.generation_status = 'succeeded' then 1 else 0 end), 0) AS readyCount,
+			coalesce(sum(case when v.status = 'reviewing' then 1 else 0 end), 0)            AS reviewingCount,
+			coalesce(sum(case when v.status = 'published' then 1 else 0 end), 0)            AS publishedCount,
+			max(v.update_time)                                   AS updateTime
+		from sys_work_video v
+		inner join sys_work w on v.work_id = w.work_id
+		where v.owner_id = #{ownerId} and v.is_deleted = 0 and w.is_deleted = 0
+		<if test="keyword != null and keyword != ''">
+			and (w.title like concat('%', #{keyword}, '%') or v.title like concat('%', #{keyword}, '%'))
+		</if>
+		group by w.work_id, w.title, w.cover, w.summary
+		<if test="status != null and status != ''">
+			<choose>
+				<when test="status == 'producing'">
+					having sum(case when v.status in ('draft','revision','rejected','offline') then 1 else 0 end) &gt; 0
+				</when>
+				<when test="status == 'finished'">
+					having sum(case when v.status in ('published','approved') then 1 else 0 end) &gt; 0
+				</when>
+				<when test="status == 'reviewing'">
+					having sum(case when v.status = 'reviewing' then 1 else 0 end) &gt; 0
+				</when>
+				<otherwise>
+					having sum(case when v.status = #{status} then 1 else 0 end) &gt; 0
+				</otherwise>
+			</choose>
+		</if>
+		order by max(v.update_time) desc, w.work_id desc
+	</select>
+
+	<select id="selectCollectionVideos" resultType="java.util.Map">
+		select
+			v.video_id             AS videoId,
+			v.video_no             AS videoNo,
+			v.title                AS title,
+			v.cover_url            AS coverUrl,
+			v.summary              AS summary,
+			v.status               AS status,
+			v.duration_seconds     AS durationSeconds,
+			v.video_url            AS videoUrl,
+			v.generation_status    AS generationStatus,
+			v.generation_error     AS generationError,
+			v.source_storyboard_id AS sourceStoryboardId,
+			v.source_chapter_id    AS sourceChapterId,
+			s.chapter_title        AS chapterTitle,
+			s.status               AS storyboardStatus,
+			v.create_time          AS createTime,
+			v.update_time          AS updateTime,
+			v.published_at         AS publishedAt
+		from sys_work_video v
+		left join sys_work_storyboard s on v.source_storyboard_id = s.storyboard_id and s.is_deleted = 0
+		where v.work_id = #{workId} and v.is_deleted = 0
+		order by v.video_id asc
+	</select>
+
+	<select id="selectCollectionSummary" resultType="java.util.Map">
+		select
+			count(1)                                                     AS videoCount,
+			coalesce(sum(case when generation_status = 'succeeded' then 1 else 0 end), 0) AS readyCount,
+			coalesce(sum(case when status = 'reviewing' then 1 else 0 end), 0)            AS reviewingCount,
+			coalesce(sum(case when status = 'published' then 1 else 0 end), 0)            AS publishedCount,
+			coalesce(sum(duration_seconds), 0)                           AS totalDurationSeconds
+		from sys_work_video
+		where work_id = #{workId} and is_deleted = 0
+	</select>
+
+	<select id="selectPendingGenerations" resultMap="SysWorkVideoResult">
+		select <include refid="selectVideoColumns" />
+		from sys_work_video
+		where is_deleted = 0
+		  and generation_status in ('queued', 'running')
+		  and generation_task_id is not null
+		order by video_id asc
+		limit #{limit}
+	</select>
+
+</mapper>

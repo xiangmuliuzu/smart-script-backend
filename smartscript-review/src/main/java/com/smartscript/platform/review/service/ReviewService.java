@@ -39,6 +39,10 @@ public class ReviewService {
     @Autowired
     private ReviewWorkContentMapper reviewWorkContentMapper;
 
+    /** 业务域回写处理器；由各业务模块按 targetType 自行注册。 */
+    @Autowired(required = false)
+    private List<ReviewTargetHandler> targetHandlers = List.of();
+
     /**
      * 查询审核记录列表
      */
@@ -63,6 +67,23 @@ public class ReviewService {
         ReviewRecord record = reviewRecordMapper.selectReviewRecordById(reviewId);
         if (record == null || record.getTargetId() == null) {
             return null;
+        }
+        if ("video".equals(record.getTargetType())) {
+            java.util.Map<String, Object> data = new java.util.LinkedHashMap<>();
+            data.put("reviewId", reviewId);
+            data.put("targetType", "video");
+            data.put("video", reviewWorkContentMapper.selectVideoContent(record.getTargetId()));
+            // 一条视频只对应一个来源分镜；历史数据没有来源分镜时返回 null。
+            java.util.Map<String, Object> storyboard = reviewWorkContentMapper
+                    .selectVideoStoryboard(record.getTargetId());
+            if (storyboard != null) {
+                Object content = storyboard.get("content");
+                if (content != null) {
+                    storyboard.put("content", ReviewContentText.plain(String.valueOf(content)));
+                }
+            }
+            data.put("storyboard", storyboard);
+            return data;
         }
         Long workId = record.getTargetId();
         WorkContentVO work = reviewWorkContentMapper.selectWorkContent(workId);
@@ -352,6 +373,15 @@ public class ReviewService {
         {
             publishApprovedEvent(before, reviewId);
         }
+        // 非作品目标：按 targetType 路由到业务模块自己的回写处理器。
+        if (!"work".equals(before.getTargetType()) && before.getTargetId() != null)
+        {
+            ReviewTargetHandler handler = handlerFor(before.getTargetType());
+            if (handler != null)
+            {
+                handler.onReviewStatusChanged(before, from, status, reviewId);
+            }
+        }
         // 写审核操作日志（真实落库）
         ReviewLog log = new ReviewLog();
         log.setReviewId(reviewId);
@@ -369,6 +399,18 @@ public class ReviewService {
         result.put("to", status);
         result.put("cnt", cnt);
         return result;
+    }
+
+    private ReviewTargetHandler handlerFor(String targetType)
+    {
+        for (ReviewTargetHandler handler : targetHandlers)
+        {
+            if (handler.targetType().equals(targetType))
+            {
+                return handler;
+            }
+        }
+        return null;
     }
 
     private void publishApprovedEvent(ReviewRecord record, Long reviewId)

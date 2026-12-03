@@ -1,0 +1,573 @@
+package com.smartscript.platform.content.service.impl;
+
+import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.smartscript.platform.content.domain.SysWork;
+import com.smartscript.platform.content.domain.SysWorkReviewRecord;
+import com.smartscript.platform.content.domain.SysWorkStoryboard;
+import com.smartscript.platform.content.domain.SysWorkVideo;
+import com.smartscript.platform.content.domain.SysWorkVideoVersion;
+import com.smartscript.platform.content.dto.AppWorkVideoCreateDto;
+import com.smartscript.platform.content.dto.AppWorkVideoUpdateDto;
+import com.smartscript.platform.content.exception.AiServiceUnavailableException;
+import com.smartscript.platform.content.mapper.SysContentWorkMapper;
+import com.smartscript.platform.content.mapper.SysWorkReviewRecordMapper;
+import com.smartscript.platform.content.mapper.SysWorkStoryboardMapper;
+import com.smartscript.platform.content.mapper.SysWorkVideoMapper;
+import com.smartscript.platform.content.mapper.SysWorkVideoVersionMapper;
+import com.smartscript.platform.content.service.IAppWorkVideoService;
+import com.smartscript.platform.content.service.VideoGenerationClient;
+
+/**
+ * 创作者视频合集服务。
+ *
+ * 一条视频由一个分镜生成；同一作品的视频按 work_id 聚合成合集，
+ * 每条视频独立提交审核、独立发布，合集只负责分组展示。
+ */
+@Service
+public class AppWorkVideoServiceImpl implements IAppWorkVideoService
+{
+    private static final int MIN_VIDEO_SECONDS = 5;
+
+    private static final double CHARS_PER_SECOND = 3.5;
+
+    /** 方舟文本生视频的单次提示词上限，超出部分截断。 */
+    private static final int MAX_PROMPT_CHARS = 1200;
+
+    private final SysWorkVideoMapper videoMapper;
+    private final SysWorkVideoVersionMapper versionMapper;
+    private final SysContentWorkMapper workMapper;
+    private final SysWorkStoryboardMapper storyboardMapper;
+    private final SysWorkReviewRecordMapper reviewRecordMapper;
+    private final VideoGenerationClient generationClient;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    public AppWorkVideoServiceImpl(SysWorkVideoMapper videoMapper,
+            SysWorkVideoVersionMapper versionMapper,
+            SysContentWorkMapper workMapper,
+            SysWorkStoryboardMapper storyboardMapper,
+            SysWorkReviewRecordMapper reviewRecordMapper,
+            VideoGenerationClient generationClient)
+    {
+        this.videoMapper = videoMapper;
+        this.versionMapper = versionMapper;
+        this.workMapper = workMapper;
+        this.storyboardMapper = storyboardMapper;
+        this.reviewRecordMapper = reviewRecordMapper;
+        this.generationClient = generationClient;
+    }
+
+    @Override
+    public List<Map<String, Object>> listVideos(Long ownerId, String keyword, String status)
+    {
+        return videoMapper.selectVideoRows(ownerId, keyword, status);
+    }
+
+    @Override
+    public List<Map<String, Object>> listCollections(Long ownerId, String keyword, String status)
+    {
+        return videoMapper.selectCollectionRows(ownerId, keyword, status);
+    }
+
+    @Override
+    public Map<String, Object> getCollectionDetail(Long ownerId, Long workId)
+    {
+        requireOwnWork(ownerId, workId);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("work", workSummary(workId));
+        data.put("videos", videoMapper.selectCollectionVideos(workId));
+        data.put("stats", collectionStats(workId));
+        return data;
+    }
+
+    @Override
+    public Map<String, Object> videoStatistics(Long ownerId)
+    {
+        Map<String, Object> raw = videoMapper.selectStatistics(ownerId);
+        Map<String, Object> stats = new LinkedHashMap<>();
+        stats.put("finishedCount", toInt(raw == null ? null : raw.get("finishedCount")));
+        stats.put("producingCount", toInt(raw == null ? null : raw.get("producingCount")));
+        stats.put("reviewingCount", toInt(raw == null ? null : raw.get("reviewingCount")));
+        stats.put("totalDurationSeconds", toLong(raw == null ? null : raw.get("totalDurationSeconds")));
+        return stats;
+    }
+
+    @Override
+    @Transactional
+    public Map<String, Object> createVideo(Long ownerId, AppWorkVideoCreateDto form)
+    {
+        if (form == null || form.getStoryboardId() == null)
+        {
+            throw new IllegalArgumentException("请选择一个分镜");
+        }
+        SysWorkStoryboard storyboard = storyboardMapper.selectById(form.getStoryboardId());
+        if (storyboard == null)
+        {
+            throw new IllegalArgumentException("分镜不存在");
+        }
+        requireOwnWork(ownerId, storyboard.getWorkId());
+
+        String title = form.getTitle() == null ? "" : form.getTitle().trim();
+        if (title.isEmpty())
+        {
+            String chapterTitle = storyboard.getChapterTitle();
+            title = chapterTitle == null || chapterTitle.isBlank() ? "分镜视频" : chapterTitle.trim();
+        }
+
+        SysWorkVideo video = new SysWorkVideo();
+        video.setVideoNo(nextVideoNo());
+        video.setWorkId(storyboard.getWorkId());
+        video.setSourceStoryboardId(storyboard.getStoryboardId());
+        video.setSourceChapterId(storyboard.getChapterId());
+        video.setOwnerId(ownerId);
+        video.setTitle(title);
+        video.setSummary(form.getSummary());
+        video.setStatus("draft");
+        video.setDurationSeconds(estimateSeconds(storyboard.getContent()));
+        video.setGenerationStatus("submitting");
+        video.setIsDeleted(0);
+        videoMapper.insertVideo(video);
+
+        SysWorkVideoVersion version = writeVersion(video, ownerId, storyboard, "按分镜生成");
+        SysWorkVideo patch = new SysWorkVideo();
+        patch.setVideoId(video.getVideoId());
+        patch.setCurrentVersionId(version.getVersionId());
+        videoMapper.updateVideo(patch);
+        video.setCurrentVersionId(version.getVersionId());
+
+        submitGeneration(video, storyboard);
+        return buildDetail(video);
+    }
+
+    @Override
+    public Map<String, Object> getVideoDetail(Long ownerId, Long videoId)
+    {
+        SysWorkVideo video = requireOwnVideo(ownerId, videoId);
+        return buildDetail(video);
+    }
+
+    @Override
+    @Transactional
+    public Map<String, Object> updateVideo(Long ownerId, Long videoId, AppWorkVideoUpdateDto form)
+    {
+        SysWorkVideo existing = requireOwnVideo(ownerId, videoId);
+        if ("reviewing".equals(existing.getStatus()))
+        {
+            throw new IllegalStateException("审核中，不能修改视频");
+        }
+
+        SysWorkVideo patch = new SysWorkVideo();
+        patch.setVideoId(videoId);
+        if (form != null && form.getTitle() != null)
+        {
+            String title = form.getTitle().trim();
+            if (title.isEmpty())
+            {
+                throw new IllegalArgumentException("视频名称不能为空");
+            }
+            patch.setTitle(title);
+        }
+        if (form != null && form.getSummary() != null)
+        {
+            patch.setSummary(form.getSummary());
+        }
+        if (form != null && form.getCoverUrl() != null)
+        {
+            patch.setCoverUrl(form.getCoverUrl());
+        }
+        videoMapper.updateVideo(patch);
+        return getVideoDetail(ownerId, videoId);
+    }
+
+    @Override
+    @Transactional
+    public void deleteVideo(Long ownerId, Long videoId)
+    {
+        SysWorkVideo video = requireOwnVideo(ownerId, videoId);
+        String status = video.getStatus();
+        if ("reviewing".equals(status) || "published".equals(status))
+        {
+            throw new IllegalStateException("审核中或已发布的视频不能删除");
+        }
+        videoMapper.softDeleteVideo(videoId);
+    }
+
+    @Override
+    @Transactional
+    public Map<String, Object> syncVideo(Long ownerId, Long videoId)
+    {
+        SysWorkVideo video = requireOwnVideo(ownerId, videoId);
+        String status = video.getStatus();
+        if ("approved".equals(status) || "published".equals(status))
+        {
+            throw new IllegalStateException("审核通过后不能同步分镜，请先下架");
+        }
+        if (!Set.of("draft", "revision", "rejected", "offline").contains(status))
+        {
+            throw new IllegalStateException("审核中，不能同步分镜");
+        }
+        if (video.getSourceStoryboardId() == null)
+        {
+            throw new IllegalStateException("该视频没有来源分镜，无法同步");
+        }
+        SysWorkStoryboard storyboard = storyboardMapper.selectById(video.getSourceStoryboardId());
+        if (storyboard == null)
+        {
+            throw new IllegalStateException("来源分镜已删除，无法同步");
+        }
+
+        SysWorkVideoVersion version = writeVersion(video, ownerId, storyboard, "分镜同步");
+        SysWorkVideo patch = new SysWorkVideo();
+        patch.setVideoId(videoId);
+        patch.setDurationSeconds(estimateSeconds(storyboard.getContent()));
+        patch.setCurrentVersionId(version.getVersionId());
+        patch.setVideoUrl("");
+        patch.setGenerationTaskId("");
+        patch.setGenerationError("");
+        patch.setGenerationStatus("submitting");
+        videoMapper.updateVideo(patch);
+        video.setDurationSeconds(patch.getDurationSeconds());
+        video.setCurrentVersionId(version.getVersionId());
+        video.setVideoUrl("");
+        video.setGenerationStatus("submitting");
+
+        submitGeneration(video, storyboard);
+        return getVideoDetail(ownerId, videoId);
+    }
+
+    @Override
+    @Transactional
+    public Map<String, Object> publishVideo(Long ownerId, Long videoId)
+    {
+        SysWorkVideo video = requireOwnVideo(ownerId, videoId);
+        String status = video.getStatus();
+        // 已下架的成片可重新发布，其余状态必须先走审核。
+        if (!"approved".equals(status) && !"offline".equals(status))
+        {
+            throw new IllegalStateException("只有审核通过的视频可以发布");
+        }
+        if (!"succeeded".equals(video.getGenerationStatus()))
+        {
+            throw new IllegalStateException("视频尚未生成完成，不能发布");
+        }
+
+        SysWorkVideo patch = new SysWorkVideo();
+        patch.setVideoId(videoId);
+        patch.setStatus("published");
+        patch.setPublishedAt(new Date());
+        videoMapper.updateVideo(patch);
+        return getVideoDetail(ownerId, videoId);
+    }
+
+    @Override
+    @Transactional
+    public Map<String, Object> offlineVideo(Long ownerId, Long videoId)
+    {
+        SysWorkVideo video = requireOwnVideo(ownerId, videoId);
+        if (!"published".equals(video.getStatus()))
+        {
+            throw new IllegalStateException("只有已发布的视频可以下架");
+        }
+
+        SysWorkVideo patch = new SysWorkVideo();
+        patch.setVideoId(videoId);
+        patch.setStatus("offline");
+        videoMapper.updateVideo(patch);
+        return getVideoDetail(ownerId, videoId);
+    }
+
+    @Override
+    @Transactional
+    public Map<String, Object> submitReview(Long ownerId, Long videoId)
+    {
+        SysWorkVideo video = requireOwnVideo(ownerId, videoId);
+        if (!"succeeded".equals(video.getGenerationStatus()) || video.getVideoUrl() == null
+                || video.getVideoUrl().isBlank())
+        {
+            throw new IllegalStateException("视频还未生成完成，生成成功后才能提交审核");
+        }
+        if (!Set.of("draft", "revision", "rejected").contains(video.getStatus()))
+        {
+            throw new IllegalStateException("当前状态不能提交审核");
+        }
+        if (reviewRecordMapper.countPendingByTarget("video", videoId) > 0)
+        {
+            throw new IllegalStateException("视频正在审核中，请勿重复提交");
+        }
+        // 并发提交时由数据库行锁判胜负：占不到提交状态的那个请求不再写审核记录。
+        if (videoMapper.updateStatusIfSubmittable(videoId) == 0)
+        {
+            throw new IllegalStateException("视频正在审核中，请勿重复提交");
+        }
+
+        String prefix = "RV" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
+        SysWorkReviewRecord record = new SysWorkReviewRecord();
+        record.setReviewNo(prefix + String.format("%03d", reviewRecordMapper.countTodayByPrefix(prefix) + 1));
+        record.setTargetType("video");
+        record.setTargetId(videoId);
+        record.setSubmitterId(ownerId);
+        record.setStatus("pending");
+        record.setReviewResult("pending");
+        reviewRecordMapper.insertRecord(record);
+
+        SysWorkVideo patch = new SysWorkVideo();
+        patch.setVideoId(videoId);
+        patch.setStatus("reviewing");
+        patch.setLatestReviewId(record.getReviewId());
+        videoMapper.updateVideo(patch);
+        return Map.of("reviewId", record.getReviewId());
+    }
+
+    @Override
+    public List<Map<String, Object>> listReviewRecords(Long ownerId, Long videoId)
+    {
+        requireOwnVideo(ownerId, videoId);
+        return mapReviewRecords(videoId);
+    }
+
+    /** 提交方舟生成；失败只标记状态，不丢用户刚创建的记录。 */
+    private void submitGeneration(SysWorkVideo video, SysWorkStoryboard storyboard)
+    {
+        SysWorkVideo patch = new SysWorkVideo();
+        patch.setVideoId(video.getVideoId());
+        try
+        {
+            String taskId = generationClient.submit(buildPrompt(storyboard));
+            patch.setGenerationTaskId(taskId);
+            patch.setGenerationStatus("queued");
+            patch.setGenerationError("");
+            video.setGenerationTaskId(taskId);
+            video.setGenerationStatus("queued");
+            video.setGenerationError(null);
+        }
+        catch (AiServiceUnavailableException e)
+        {
+            String message = truncate(e.getMessage(), 500);
+            patch.setGenerationStatus("failed");
+            patch.setGenerationError(message);
+            video.setGenerationStatus("failed");
+            video.setGenerationError(message);
+        }
+        videoMapper.updateVideo(patch);
+    }
+
+    private String buildPrompt(SysWorkStoryboard storyboard)
+    {
+        String content = storyboard.getContent() == null ? "" : storyboard.getContent();
+        String text = content.replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ").trim();
+        if (text.length() > MAX_PROMPT_CHARS)
+        {
+            text = text.substring(0, MAX_PROMPT_CHARS);
+        }
+        String chapter = storyboard.getChapterTitle() == null ? "" : storyboard.getChapterTitle();
+        return "根据以下分镜生成一段连贯的电影感短剧视频，保持人物、场景与色调一致。"
+                + (chapter.isBlank() ? "" : "章节：" + chapter + "。")
+                + "分镜内容：" + text
+                + " --ratio 16:9 --duration 5 --watermark false";
+    }
+
+    private SysWorkVideo requireOwnVideo(Long ownerId, Long videoId)
+    {
+        SysWorkVideo video = videoMapper.selectVideoById(videoId);
+        if (video == null || Integer.valueOf(1).equals(video.getIsDeleted()))
+        {
+            throw new IllegalArgumentException("视频不存在");
+        }
+        if (!ownerId.equals(video.getOwnerId()))
+        {
+            throw new SecurityException("无权访问该视频");
+        }
+        return video;
+    }
+
+    private SysWork requireOwnWork(Long ownerId, Long workId)
+    {
+        SysWork work = workMapper.selectWorkById(workId);
+        if (work == null)
+        {
+            throw new IllegalArgumentException("作品不存在");
+        }
+        if (!ownerId.equals(work.getAuthorId()))
+        {
+            throw new SecurityException("无权访问该作品");
+        }
+        return work;
+    }
+
+    private int estimateSeconds(String content)
+    {
+        if (content == null || content.isEmpty())
+        {
+            return MIN_VIDEO_SECONDS;
+        }
+        String text = content.replaceAll("<[^>]+>", "").replaceAll("\\s+", "");
+        return Math.max(MIN_VIDEO_SECONDS, (int) Math.round(text.length() / CHARS_PER_SECOND));
+    }
+
+    private SysWorkVideoVersion writeVersion(SysWorkVideo video, Long creatorId, SysWorkStoryboard storyboard,
+            String note)
+    {
+        Map<String, Object> manifest = new LinkedHashMap<>();
+        manifest.put("storyboardId", storyboard.getStoryboardId());
+        manifest.put("chapterId", storyboard.getChapterId());
+        manifest.put("chapterTitle", storyboard.getChapterTitle());
+        manifest.put("durationSeconds", estimateSeconds(storyboard.getContent()));
+
+        SysWorkVideoVersion version = new SysWorkVideoVersion();
+        version.setVideoId(video.getVideoId());
+        version.setVersionNo(versionMapper.selectMaxVersionNo(video.getVideoId()) + 1);
+        version.setNote(note);
+        version.setCreatorId(creatorId);
+        try
+        {
+            version.setManifestJson(objectMapper.writeValueAsString(manifest));
+        }
+        catch (JsonProcessingException e)
+        {
+            throw new IllegalStateException("生成版本清单失败", e);
+        }
+        versionMapper.insertVersion(version);
+        return version;
+    }
+
+    private Map<String, Object> buildDetail(SysWorkVideo video)
+    {
+        Long videoId = video.getVideoId();
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("video", videoMapper.selectVideoRowById(videoId));
+        data.put("storyboard", storyboardSummary(video.getSourceStoryboardId()));
+        data.put("collection", collectionSummary(video.getWorkId()));
+        data.put("versions", versionMapper.selectVersionRowsByVideoId(videoId));
+        data.put("reviewRecords", mapReviewRecords(videoId));
+        data.put("work", workSummary(video.getWorkId()));
+        return data;
+    }
+
+    private Map<String, Object> storyboardSummary(Long storyboardId)
+    {
+        if (storyboardId == null)
+        {
+            return null;
+        }
+        SysWorkStoryboard storyboard = storyboardMapper.selectById(storyboardId);
+        if (storyboard == null)
+        {
+            return null;
+        }
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("storyboardId", storyboard.getStoryboardId());
+        row.put("chapterId", storyboard.getChapterId());
+        row.put("chapterTitle", storyboard.getChapterTitle());
+        row.put("status", storyboard.getStatus());
+        row.put("wordCount", storyboard.getWordCount());
+        row.put("content", storyboard.getContent());
+        return row;
+    }
+
+    private Map<String, Object> collectionSummary(Long workId)
+    {
+        if (workId == null)
+        {
+            return null;
+        }
+        SysWork work = workMapper.selectWorkById(workId);
+        if (work == null)
+        {
+            return null;
+        }
+        Map<String, Object> row = collectionStats(workId);
+        row.put("workId", work.getWorkId());
+        row.put("title", work.getTitle());
+        return row;
+    }
+
+    private Map<String, Object> collectionStats(Long workId)
+    {
+        Map<String, Object> raw = videoMapper.selectCollectionSummary(workId);
+        Map<String, Object> stats = new LinkedHashMap<>();
+        stats.put("videoCount", toInt(raw == null ? null : raw.get("videoCount")));
+        stats.put("readyCount", toInt(raw == null ? null : raw.get("readyCount")));
+        stats.put("reviewingCount", toInt(raw == null ? null : raw.get("reviewingCount")));
+        stats.put("publishedCount", toInt(raw == null ? null : raw.get("publishedCount")));
+        stats.put("totalDurationSeconds", toLong(raw == null ? null : raw.get("totalDurationSeconds")));
+        return stats;
+    }
+
+    private List<Map<String, Object>> mapReviewRecords(Long videoId)
+    {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (SysWorkReviewRecord record : reviewRecordMapper.selectByTarget("video", videoId))
+        {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("reviewId", record.getReviewId());
+            row.put("reviewNo", record.getReviewNo());
+            row.put("status", record.getStatus());
+            row.put("reviewResult", record.getReviewResult());
+            row.put("reviewOpinion", record.getReviewOpinion());
+            if (record.getCreatedAt() != null)
+            {
+                row.put("createdAt",
+                        new SimpleDateFormat("yyyy-MM-dd HH:mm").format(record.getCreatedAt()));
+            }
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    private Map<String, Object> workSummary(Long workId)
+    {
+        if (workId == null)
+        {
+            return null;
+        }
+        SysWork work = workMapper.selectWorkById(workId);
+        if (work == null)
+        {
+            return null;
+        }
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("workId", work.getWorkId());
+        summary.put("title", work.getTitle());
+        summary.put("status", work.getStatus());
+        return summary;
+    }
+
+    private String nextVideoNo()
+    {
+        String prefix = "VD" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
+        return prefix + String.format("%04d", videoMapper.countByNoPrefix(prefix) + 1);
+    }
+
+    private static String truncate(String value, int max)
+    {
+        if (value == null)
+        {
+            return null;
+        }
+        return value.length() <= max ? value : value.substring(0, max);
+    }
+
+    private static int toInt(Object value)
+    {
+        return value == null ? 0 : ((Number) value).intValue();
+    }
+
+    private static long toLong(Object value)
+    {
+        return value == null ? 0L : ((Number) value).longValue();
+    }
+}

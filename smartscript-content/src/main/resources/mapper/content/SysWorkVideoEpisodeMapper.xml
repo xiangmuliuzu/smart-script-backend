@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smartscript.platform.content.mapper.SysWorkVideoEpisodeMapper">
+
+	<!--
+	  依据：sql/smartscript_full_init.sql 的 sys_work_video_episode。
+	  集由剧本章节与分镜派生，同步时整批物理删除后重建，不保留历史。
+	-->
+	<resultMap type="SysWorkVideoEpisode" id="SysWorkVideoEpisodeResult">
+		<id     property="videoEpisodeId"  column="video_episode_id"  />
+		<result property="videoId"         column="video_id"          />
+		<result property="episodeNo"       column="episode_no"        />
+		<result property="title"           column="title"             />
+		<result property="sourceChapterId" column="source_chapter_id" />
+		<result property="storyboardCount" column="storyboard_count"  />
+		<result property="status"          column="status"            />
+		<result property="sortNo"          column="sort_no"           />
+		<result property="durationSeconds" column="duration_seconds"  />
+		<result property="objectKey"       column="object_key"        />
+		<result property="fileUrl"         column="file_url"          />
+		<result property="fileSize"        column="file_size"         />
+		<result property="createTime"      column="create_time"       />
+		<result property="updateTime"      column="update_time"       />
+	</resultMap>
+
+	<sql id="selectEpisodeColumns">
+		video_episode_id, video_id, episode_no, title, source_chapter_id, storyboard_count,
+		status, sort_no, duration_seconds, object_key, file_url, file_size, create_time, update_time
+	</sql>
+
+	<select id="selectEpisodesByVideoId" parameterType="Long" resultMap="SysWorkVideoEpisodeResult">
+		select <include refid="selectEpisodeColumns" />
+		from sys_work_video_episode
+		where video_id = #{videoId}
+		order by episode_no asc
+	</select>
+
+	<select id="selectEpisodeRowsByVideoId" resultType="java.util.Map">
+		select
+			video_episode_id  AS videoEpisodeId,
+			episode_no        AS episodeNo,
+			title             AS title,
+			source_chapter_id AS sourceChapterId,
+			storyboard_count  AS storyboardCount,
+			duration_seconds  AS durationSeconds,
+			status            AS status
+		from sys_work_video_episode
+		where video_id = #{videoId}
+		order by episode_no asc
+	</select>
+
+	<delete id="deleteEpisodesByVideoId">
+		delete from sys_work_video_episode where video_id = #{videoId}
+	</delete>
+
+	<insert id="batchInsertEpisodes">
+		insert into sys_work_video_episode
+			(video_id, episode_no, title, source_chapter_id, storyboard_count, status,
+			 duration_seconds, object_key, file_url, file_size, sort_no, create_time, update_time)
+		values
+		<foreach collection="episodes" item="e" separator=",">
+			(#{e.videoId}, #{e.episodeNo}, #{e.title}, #{e.sourceChapterId}, #{e.storyboardCount}, #{e.status},
+			 #{e.durationSeconds}, #{e.objectKey}, #{e.fileUrl}, #{e.fileSize}, #{e.sortNo}, now(), now())
+		</foreach>
+	</insert>
+
+</mapper>

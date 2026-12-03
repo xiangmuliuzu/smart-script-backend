@@ -4498,6 +4498,72 @@ CREATE TABLE IF NOT EXISTS `sys_work_volume` (
   PRIMARY KEY (`work_id`,`volume_no`) USING BTREE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci ROW_FORMAT=DYNAMIC COMMENT='作品卷级状态快照（写正文时注入）';
 
+CREATE TABLE IF NOT EXISTS `sys_work_video` (
+  `video_id` bigint NOT NULL AUTO_INCREMENT COMMENT '视频ID',
+  `video_no` varchar(32) COLLATE utf8mb4_general_ci NOT NULL COMMENT '业务编号，如 VD202612020001',
+  `work_id` bigint DEFAULT NULL COMMENT '关联剧本ID',
+  `source_storyboard_id` bigint DEFAULT NULL COMMENT '来源分镜ID',
+  `source_chapter_id` bigint DEFAULT NULL COMMENT '来源章节ID',
+  `owner_id` bigint NOT NULL COMMENT '创作者用户ID',
+  `title` varchar(100) COLLATE utf8mb4_general_ci NOT NULL COMMENT '视频名称',
+  `cover_url` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '封面地址',
+  `summary` varchar(1000) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '简介',
+  `status` varchar(20) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'draft' COMMENT 'draft/reviewing/approved/revision/rejected/published/offline',
+  `duration_seconds` int NOT NULL DEFAULT '0' COMMENT '预计总时长（秒）',
+  `episode_count` int NOT NULL DEFAULT '0' COMMENT '集数',
+  `total_size` bigint NOT NULL DEFAULT '0' COMMENT '总文件大小（字节）',
+  `video_url` varchar(1024) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '生成视频地址',
+  `generation_task_id` varchar(128) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '视频生成任务ID',
+  `generation_status` varchar(20) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT 'queued/running/succeeded/failed',
+  `generation_error` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '生成失败原因',
+  `current_version_id` bigint DEFAULT NULL COMMENT '当前版本ID',
+  `latest_review_id` bigint DEFAULT NULL COMMENT '最近一次审核记录ID',
+  `published_at` datetime DEFAULT NULL COMMENT '发布时间',
+  `create_by` varchar(64) COLLATE utf8mb4_general_ci DEFAULT NULL,
+  `create_time` datetime DEFAULT NULL,
+  `update_by` varchar(64) COLLATE utf8mb4_general_ci DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  `remark` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL,
+  `is_deleted` tinyint NOT NULL DEFAULT '0',
+  PRIMARY KEY (`video_id`) USING BTREE,
+  UNIQUE KEY `uk_video_no` (`video_no`) USING BTREE,
+  KEY `idx_owner_status` (`owner_id`,`is_deleted`,`status`) USING BTREE,
+  KEY `idx_work` (`work_id`) USING BTREE,
+  KEY `idx_work_storyboard` (`work_id`,`source_storyboard_id`) USING BTREE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='创作者成片';
+
+CREATE TABLE IF NOT EXISTS `sys_work_video_episode` (
+  `video_episode_id` bigint NOT NULL AUTO_INCREMENT,
+  `video_id` bigint NOT NULL,
+  `episode_no` int NOT NULL COMMENT '集号，从1开始',
+  `title` varchar(100) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '分集标题',
+  `source_chapter_id` bigint DEFAULT NULL COMMENT '来源剧本章节ID',
+  `storyboard_count` int NOT NULL DEFAULT '0' COMMENT '关联分镜数',
+  `status` varchar(20) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'structured' COMMENT 'structured；预留 uploading/ready/failed',
+  `duration_seconds` int NOT NULL DEFAULT '0' COMMENT '预计时长（秒）',
+  `object_key` varchar(255) COLLATE utf8mb4_general_ci DEFAULT NULL,
+  `file_url` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL,
+  `file_size` bigint NOT NULL DEFAULT '0',
+  `sort_no` int NOT NULL DEFAULT '0',
+  `create_time` datetime DEFAULT NULL,
+  `update_time` datetime DEFAULT NULL,
+  PRIMARY KEY (`video_episode_id`) USING BTREE,
+  UNIQUE KEY `uk_video_ep` (`video_id`,`episode_no`) USING BTREE,
+  KEY `idx_video` (`video_id`,`sort_no`) USING BTREE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='成片分集';
+
+CREATE TABLE IF NOT EXISTS `sys_work_video_version` (
+  `version_id` bigint NOT NULL AUTO_INCREMENT,
+  `video_id` bigint NOT NULL,
+  `version_no` int NOT NULL COMMENT 'v1/v2 的数字部分',
+  `note` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '版本说明',
+  `manifest_json` json DEFAULT NULL COMMENT '该版本集列表快照',
+  `created_by` bigint NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`version_id`) USING BTREE,
+  UNIQUE KEY `uk_video_version` (`video_id`,`version_no`) USING BTREE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='成片版本记录';
+
 CREATE TABLE IF NOT EXISTS `user_creator_application` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '申请ID',
   `user_id` bigint NOT NULL COMMENT '申请人用户ID',
@@ -5422,7 +5488,7 @@ INSERT INTO _ss_retired_menu VALUES (1035),(1036),(1037),(1038),(5183),(5184),(2
 SET @fail_cnt :=
     ((SELECT COUNT(*) FROM information_schema.TABLES
        WHERE TABLE_SCHEMA = DATABASE()
-         AND LOWER(TABLE_NAME) IN ('app_refresh_session','app_sms_code','app_user_consent','app_user_email','app_user_oauth','demand_sandbox_payment','gen_table','gen_table_column','qrtz_blob_triggers','qrtz_calendars','qrtz_cron_triggers','qrtz_fired_triggers','qrtz_job_details','qrtz_locks','qrtz_paused_trigger_grps','qrtz_scheduler_state','qrtz_simple_triggers','qrtz_simprop_triggers','qrtz_triggers','sandbox_alipay_copyright_payment','sandbox_alipay_payment','sandbox_alipay_promotion_payment','schema_migrations','sys_ad_config','sys_ad_revenue','sys_ai_channel','sys_ai_prompt','sys_ai_quota_account','sys_ai_quota_record','sys_ai_request','sys_ai_review_rule','sys_ai_skill','sys_ai_write_record','sys_banner','sys_bill_record','sys_blacklist','sys_bookshelf_record','sys_business_follow','sys_category','sys_chapter_review','sys_chat_message','sys_chat_session','sys_chat_trade_template','sys_comment','sys_config','sys_contact_profile','sys_contract','sys_contract_event','sys_copyright_application','sys_copyright_authorization','sys_copyright_center_config','sys_copyright_cert','sys_copyright_pay_order','sys_copyright_seal','sys_copyright_seal_log','sys_copyright_supplement','sys_copyright_third_party_message','sys_creator_stats','sys_delivery','sys_delivery_file','sys_demand','sys_demand_extend_apply','sys_demand_stage','sys_demand_submission','sys_demand_tag','sys_dept','sys_dict_data','sys_dict_type','sys_draft','sys_drama_channel','sys_episode','sys_episode_like','sys_escrow','sys_external_drama','sys_favorite','sys_income_account','sys_income_settle','sys_inquiry','sys_invoice','sys_job','sys_job_log','sys_logininfor','sys_menu','sys_notice','sys_notice_read','sys_offline_cooperation','sys_oper_log','sys_operation_log','sys_order','sys_order_status_log','sys_partner','sys_play_history','sys_play_progress','sys_points_account','sys_points_record','sys_post','sys_promotion_application','sys_promotion_slot','sys_quote','sys_ranking_snapshot','sys_read_record','sys_recharge_order','sys_report','sys_review_log','sys_review_record','sys_risk_rule','sys_role','sys_role_dept','sys_role_menu','sys_search_history','sys_settlement','sys_subscribe','sys_tag','sys_task','sys_trade_agent_message','sys_trade_agent_session','sys_unlock_record','sys_user','sys_user_block','sys_user_follow','sys_user_post','sys_user_role','sys_user_task','sys_withdraw_apply','sys_work','sys_work_chapter','sys_work_file','sys_work_gen_job','sys_work_ledger','sys_work_rating','sys_work_storyboard','sys_work_tag','sys_work_timeline_event','sys_work_version','sys_work_volume','user_author_capability','user_creator_application','user_creator_profile','user_feedback','user_notification','user_notification_preference','user_notification_receiver','user_phone_change_log','user_real_name_auth')) <> 144)
+         AND LOWER(TABLE_NAME) IN ('app_refresh_session','app_sms_code','app_user_consent','app_user_email','app_user_oauth','demand_sandbox_payment','gen_table','gen_table_column','qrtz_blob_triggers','qrtz_calendars','qrtz_cron_triggers','qrtz_fired_triggers','qrtz_job_details','qrtz_locks','qrtz_paused_trigger_grps','qrtz_scheduler_state','qrtz_simple_triggers','qrtz_simprop_triggers','qrtz_triggers','sandbox_alipay_copyright_payment','sandbox_alipay_payment','sandbox_alipay_promotion_payment','schema_migrations','sys_ad_config','sys_ad_revenue','sys_ai_channel','sys_ai_prompt','sys_ai_quota_account','sys_ai_quota_record','sys_ai_request','sys_ai_review_rule','sys_ai_skill','sys_ai_write_record','sys_banner','sys_bill_record','sys_blacklist','sys_bookshelf_record','sys_business_follow','sys_category','sys_chapter_review','sys_chat_message','sys_chat_session','sys_chat_trade_template','sys_comment','sys_config','sys_contact_profile','sys_contract','sys_contract_event','sys_copyright_application','sys_copyright_authorization','sys_copyright_center_config','sys_copyright_cert','sys_copyright_pay_order','sys_copyright_seal','sys_copyright_seal_log','sys_copyright_supplement','sys_copyright_third_party_message','sys_creator_stats','sys_delivery','sys_delivery_file','sys_demand','sys_demand_extend_apply','sys_demand_stage','sys_demand_submission','sys_demand_tag','sys_dept','sys_dict_data','sys_dict_type','sys_draft','sys_drama_channel','sys_episode','sys_episode_like','sys_escrow','sys_external_drama','sys_favorite','sys_income_account','sys_income_settle','sys_inquiry','sys_invoice','sys_job','sys_job_log','sys_logininfor','sys_menu','sys_notice','sys_notice_read','sys_offline_cooperation','sys_oper_log','sys_operation_log','sys_order','sys_order_status_log','sys_partner','sys_play_history','sys_play_progress','sys_points_account','sys_points_record','sys_post','sys_promotion_application','sys_promotion_slot','sys_quote','sys_ranking_snapshot','sys_read_record','sys_recharge_order','sys_report','sys_review_log','sys_review_record','sys_risk_rule','sys_role','sys_role_dept','sys_role_menu','sys_search_history','sys_settlement','sys_subscribe','sys_tag','sys_task','sys_trade_agent_message','sys_trade_agent_session','sys_unlock_record','sys_user','sys_user_block','sys_user_follow','sys_user_post','sys_user_role','sys_user_task','sys_withdraw_apply','sys_work','sys_work_chapter','sys_work_file','sys_work_gen_job','sys_work_ledger','sys_work_rating','sys_work_storyboard','sys_work_tag','sys_work_timeline_event','sys_work_version','sys_work_video','sys_work_video_episode','sys_work_video_version','sys_work_volume','user_author_capability','user_creator_application','user_creator_profile','user_feedback','user_notification','user_notification_preference','user_notification_receiver','user_phone_change_log','user_real_name_auth')) <> 147)
   + ((SELECT COUNT(*) FROM information_schema.TRIGGERS
        WHERE TRIGGER_SCHEMA = DATABASE()
          AND TRIGGER_NAME IN ('trg_sys_favorite_ai_work_count','trg_sys_favorite_ad_work_count',
