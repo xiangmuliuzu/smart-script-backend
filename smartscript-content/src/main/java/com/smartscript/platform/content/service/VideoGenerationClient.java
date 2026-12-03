@@ -1,8 +1,12 @@
 package com.smartscript.platform.content.service;
 
+import java.util.Locale;
+
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -12,25 +16,27 @@ import org.springframework.web.client.RestTemplate;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.smartscript.platform.content.exception.AiServiceUnavailableException;
 
 /**
- * 火山方舟 Seedance 视频生成客户端。
+ * 阿里云百炼「万相」视频生成客户端（异步任务）。
  *
  * 配置来自本机私有 .env.local：
- *   ARK_VIDEO_BASE_URL 默认 https://ark.cn-beijing.volces.com/api/v3
- *   ARK_VIDEO_API_KEY  方舟 API Key（缺失时调用直接报错，不发起请求）
- *   ARK_VIDEO_MODEL    模型 ID，如 doubao-seedance-2-0-fast-260128
+ *   ALIYUN_VIDEO_BASE_URL 默认 https://dashscope.aliyuncs.com
+ *   ALIYUN_VIDEO_API_KEY  百炼 API Key（缺失时调用直接报错，不发起请求）
+ *   ALIYUN_VIDEO_MODEL    模型 ID，默认 wan2.2-t2v-plus（480P 单价最低）
+ *   ALIYUN_VIDEO_SIZE     出片尺寸，默认 832*480；万相按具体宽高计费，默认 1920*1080 会贵好几倍
  *
- * 生成是异步任务：submit 返回任务 ID，由定时任务轮询 fetch。
+ * 提交必须带 X-DashScope-Async: enable，返回 task_id；由定时任务轮询任务状态。
  * 失败一律抛 {@link AiServiceUnavailableException}，由控制器收敛为 503，绝不伪造视频地址。
  */
 @Component
 public class VideoGenerationClient
 {
-    private static final String SUBMIT_PATH = "/contents/generations/tasks";
+    private static final String SUBMIT_PATH = "/api/v1/services/aigc/video-generation/video-synthesis";
+
+    private static final String TASK_PATH = "/api/v1/tasks/";
 
     private final String baseUrl;
 
@@ -38,22 +44,32 @@ public class VideoGenerationClient
 
     private final String model;
 
+    private final String size;
+
     private final RestTemplate restTemplate;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    // 类里有两个构造函数（另一个给单测注入 RestTemplate），必须显式指定容器用哪个，
+    // 否则 Spring 会退回寻找无参构造函数并报 No default constructor found。
+    @Autowired
     public VideoGenerationClient(
-            @Value("${ARK_VIDEO_BASE_URL:https://ark.cn-beijing.volces.com/api/v3}") String baseUrl,
-            @Value("${ARK_VIDEO_API_KEY:}") String apiKey,
-            @Value("${ARK_VIDEO_MODEL:doubao-seedance-2-0-fast-260128}") String model)
+            @Value("${ALIYUN_VIDEO_BASE_URL:https://dashscope.aliyuncs.com}") String baseUrl,
+            @Value("${ALIYUN_VIDEO_API_KEY:}") String apiKey,
+            @Value("${ALIYUN_VIDEO_MODEL:wan2.2-t2v-plus}") String model,
+            @Value("${ALIYUN_VIDEO_SIZE:832*480}") String size)
+    {
+        this(baseUrl, apiKey, model, size, defaultRestTemplate());
+    }
+
+    /** 单测用：注入可 mock 的 RestTemplate。 */
+    VideoGenerationClient(String baseUrl, String apiKey, String model, String size, RestTemplate restTemplate)
     {
         this.baseUrl = trimTrailingSlash(baseUrl);
         this.apiKey = apiKey == null ? "" : apiKey.trim();
         this.model = model;
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(10000);
-        factory.setReadTimeout(60000);
-        this.restTemplate = new RestTemplate(factory);
+        this.size = size;
+        this.restTemplate = restTemplate;
     }
 
     public boolean isConfigured()
@@ -61,26 +77,39 @@ public class VideoGenerationClient
         return !apiKey.isEmpty();
     }
 
-    /** 提交生成任务，返回方舟任务 ID。 */
+    /** 提交生成任务，返回百炼任务 ID（使用环境配置的模型与尺寸）。 */
     public String submit(String prompt)
+    {
+        return submit(prompt, model, size);
+    }
+
+    /**
+     * 提交生成任务，返回百炼任务 ID。
+     *
+     * @param model 模型标识；空则用环境配置的默认模型
+     * @param targetSize 出片尺寸（width*height）；空则用环境配置的默认尺寸
+     */
+    public String submit(String prompt, String model, String targetSize)
     {
         if (!isConfigured())
         {
-            throw new AiServiceUnavailableException("视频生成服务未配置，请设置 ARK_VIDEO_API_KEY");
+            throw new AiServiceUnavailableException("视频生成服务未配置，请设置 ALIYUN_VIDEO_API_KEY");
         }
+        String useModel = model == null || model.isBlank() ? this.model : model.trim();
+        String useSize = targetSize == null || targetSize.isBlank() ? this.size : targetSize.trim();
         ObjectNode body = objectMapper.createObjectNode();
-        body.put("model", model);
-        ArrayNode content = body.putArray("content");
-        ObjectNode text = content.addObject();
-        text.put("type", "text");
-        text.put("text", prompt);
+        body.put("model", useModel);
+        ObjectNode input = body.putObject("input");
+        input.put("prompt", prompt);
+        ObjectNode parameters = body.putObject("parameters");
+        parameters.put("size", useSize);
 
         try
         {
             ResponseEntity<String> response = restTemplate.postForEntity(
                     baseUrl + SUBMIT_PATH, new HttpEntity<>(body.toString(), headers()), String.class);
             JsonNode node = objectMapper.readTree(response.getBody());
-            String taskId = node.path("id").asText("");
+            String taskId = node.path("output").path("task_id").asText("");
             if (taskId.isEmpty())
             {
                 throw new AiServiceUnavailableException("视频生成服务未返回任务ID");
@@ -89,7 +118,7 @@ public class VideoGenerationClient
         }
         catch (HttpStatusCodeException e)
         {
-            throw new AiServiceUnavailableException(describe(e));
+            throw new AiServiceUnavailableException(describe(e, useModel));
         }
         catch (AiServiceUnavailableException e)
         {
@@ -107,12 +136,16 @@ public class VideoGenerationClient
         try
         {
             ResponseEntity<String> response = restTemplate.exchange(
-                    baseUrl + SUBMIT_PATH + "/" + taskId, org.springframework.http.HttpMethod.GET,
-                    new HttpEntity<>(headers()), String.class);
+                    baseUrl + TASK_PATH + taskId, HttpMethod.GET, new HttpEntity<>(headers()), String.class);
             JsonNode node = objectMapper.readTree(response.getBody());
-            String status = node.path("status").asText("");
-            String videoUrl = node.path("content").path("video_url").asText("");
-            String error = node.path("error").path("message").asText("");
+            JsonNode output = node.path("output");
+            String status = mapStatus(output.path("task_status").asText(""));
+            String videoUrl = output.path("video_url").asText("");
+            String error = output.path("message").asText("");
+            if (error.isEmpty())
+            {
+                error = output.path("code").asText("");
+            }
             return new TaskResult(status, videoUrl.isEmpty() ? null : videoUrl,
                     error.isEmpty() ? null : error);
         }
@@ -126,25 +159,58 @@ public class VideoGenerationClient
         }
     }
 
+    /** 百炼任务状态收敛为轮询任务认识的 queued/running/succeeded/failed/cancelled。 */
+    private static String mapStatus(String raw)
+    {
+        switch (raw.toUpperCase(Locale.ROOT))
+        {
+            case "PENDING":
+                return "queued";
+            case "RUNNING":
+                return "running";
+            case "SUCCEEDED":
+                return "succeeded";
+            case "FAILED":
+                return "failed";
+            case "CANCELED":
+            case "CANCELLED":
+                return "cancelled";
+            default:
+                return raw.toLowerCase(Locale.ROOT);
+        }
+    }
+
     private HttpHeaders headers()
     {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         headers.setBearerAuth(apiKey);
+        headers.set("X-DashScope-Async", "enable");
         return headers;
     }
 
     private String describe(HttpStatusCodeException e)
     {
+        return describe(e, model);
+    }
+
+    private String describe(HttpStatusCodeException e, String modelName)
+    {
         try
         {
             JsonNode node = objectMapper.readTree(e.getResponseBodyAsString());
-            JsonNode error = node.path("error");
-            String code = error.path("code").asText("");
-            String message = error.path("message").asText("");
-            if ("ModelNotOpen".equals(code))
+            String code = node.path("code").asText("");
+            String message = node.path("message").asText("");
+            if (e.getStatusCode().value() == 401 || "InvalidApiKey".equalsIgnoreCase(code))
             {
-                return "方舟账号尚未开通视频模型 " + model + "，请先在火山方舟控制台开通后再试";
+                return "视频生成服务鉴权失败，请检查 ALIYUN_VIDEO_API_KEY";
+            }
+            String lowerCode = code.toLowerCase(Locale.ROOT);
+            if (lowerCode.contains("model") && (lowerCode.contains("notfound")
+                    || lowerCode.contains("notexist") || lowerCode.contains("notopen")
+                    || lowerCode.contains("accessdenied")))
+            {
+                return "阿里云账号尚未开通视频模型 " + modelName + "，请先在百炼控制台开通后再试";
             }
             if (!message.isEmpty())
             {
@@ -156,6 +222,14 @@ public class VideoGenerationClient
             // 响应不是 JSON 时回落到状态码。
         }
         return "视频生成服务返回错误（HTTP " + e.getStatusCode().value() + "）";
+    }
+
+    private static RestTemplate defaultRestTemplate()
+    {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(10000);
+        factory.setReadTimeout(60000);
+        return new RestTemplate(factory);
     }
 
     private static String trimTrailingSlash(String value)
