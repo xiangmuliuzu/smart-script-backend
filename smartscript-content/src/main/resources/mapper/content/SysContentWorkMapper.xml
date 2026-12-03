@@ -161,6 +161,67 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		), '1000-01-01 00:00:00')
 	</sql>
 
+	<sql id="authorWorkRows">
+		select w.work_id as workId, null as blueprintSessionId, w.title, w.cover, w.summary,
+		       w.work_type as workType, w.word_count as wordCount, w.episode_count as episodeCount,
+		       w.status as shelfStatus, r.status as reviewStatus, r.review_opinion as reviewOpinion,
+		       case when r.status is null or trim(r.status) = '' then 'draft'
+		            when r.status in ('pending', 'ai_reviewing') then 'reviewing'
+		            when r.status = 'approved' then 'published' else r.status end as status,
+		       w.create_time as createTime, w.update_time as updateTime,
+		       <include refid="workLastEditedAt"/> as lastEditedAt, null as genreName
+		from sys_work w
+		left join sys_review_record r on r.review_id = (
+			select recent.review_id from sys_review_record recent
+			where recent.target_type = 'work' and recent.target_id = w.work_id
+			order by recent.created_at desc, recent.review_id desc limit 1
+		)
+		where w.author_id = #{f.authorId} and w.is_deleted = 0
+		<if test="f.workType != null and f.workType != ''">and w.work_type = #{f.workType}</if>
+		<if test="f.shelfStatus != null and f.shelfStatus != ''">and w.status = #{f.shelfStatus}</if>
+		<if test="f.shelf">
+			union all
+			select null, cast(record_id as char), title, null,
+			       case when status in ('generating', 'failed') and json_valid(output_content)
+			            then json_unquote(json_extract(output_content, '$.error')) end,
+			       null, null, null, null, null, null,
+			       case when status = 'generating' and <include refid="com.smartscript.platform.content.mapper.AppAiWriteRecordMapper.blueprintJobStale"/>
+			            then 'failed' else status end,
+			       created_at, update_time, coalesce(update_time, created_at),
+			       case when json_valid(input_prompt) then json_unquote(json_extract(input_prompt, '$.genre')) end
+			from sys_ai_write_record
+			where user_id = #{f.authorId} and write_type = 'blueprint' and remark like 'blueprint-generation:%'
+			  and status in ('generating', 'failed', 'draft')
+		</if>
+	</sql>
+
+	<sql id="authorWorkFilters">
+		<if test="f.keyword != null and f.keyword != ''">
+			and (locate(lower(#{f.keyword}), lower(a.title)) &gt; 0
+			<if test="f.shelf">or locate(lower(#{f.keyword}), lower(a.summary)) &gt; 0</if>)
+		</if>
+		<if test="f.editedFrom != null and f.editedFrom != ''">and a.lastEditedAt &gt;= #{f.editedFrom}</if>
+		<if test="f.editedThrough != null and f.editedThrough != ''">and a.lastEditedAt &lt; date_add(#{f.editedThrough}, interval 1 day)</if>
+	</sql>
+
+	<select id="selectAuthorWorkPage" resultType="map">
+		select a.* from (<include refid="authorWorkRows"/>) a
+		<where>
+			<include refid="authorWorkFilters"/>
+			<if test="f.statuses != null and !f.statuses.isEmpty()">
+				and a.status in <foreach collection="f.statuses" item="status" open="(" separator="," close=")">#{status}</foreach>
+			</if>
+		</where>
+		<choose><when test="f.shelf">order by a.lastEditedAt desc</when><otherwise>order by coalesce(a.updateTime, a.createTime) desc</otherwise></choose>,
+		a.workId desc, a.blueprintSessionId desc
+	</select>
+
+	<select id="countAuthorWorksByStatus" resultType="map">
+		select a.status, count(*) as workCount from (<include refid="authorWorkRows"/>) a
+		<where><include refid="authorWorkFilters"/></where>
+		group by a.status
+	</select>
+
 	<!-- 书城列表：含从 ext_json 解析的 recommendStatus/showScope -->
 	<sql id="selectBookstoreVo">
 		select w.work_id, w.title, w.cover, w.author_id, w.status, w.trade_enabled,
@@ -541,12 +602,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		<result property="workType"    column="work_type"     />
 		<result property="status"      column="status"        />
 		<result property="summary"     column="summary"       />
+		<result property="cover"       column="cover"         />
 		<result property="createTime"  column="create_time"   />
 	</resultMap>
 
 	<!-- 查询版权资产列表（authorId/onlyPublished 仅创作者侧传入，Admin 不传则行为不变） -->
 	<select id="selectCopyrightAssetList" parameterType="com.smartscript.platform.content.dto.CopyrightAssetQuery" resultMap="CopyrightAssetResult">
-		select w.work_id, w.title, w.work_type, w.status, w.summary, w.create_time,
+		select w.work_id, w.title, w.work_type, w.status, w.summary, w.cover, w.create_time,
 		       u.nick_name as author_name
 		from sys_work w
 		left join sys_user u on u.user_id = w.author_id

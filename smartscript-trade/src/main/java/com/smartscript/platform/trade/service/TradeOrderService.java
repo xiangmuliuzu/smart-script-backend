@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import com.github.pagehelper.PageHelper;
+import com.github.pagehelper.PageInfo;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -85,6 +87,15 @@ public class TradeOrderService
     public List<Map<String, Object>> selectBuyerActivity(Long buyerId)
     {
         return orderMapper.selectBuyerActivity(buyerId);
+    }
+
+    public Map<String, Object> listBuyerPurchases(Long buyerId, Map<String, Object> filters, int pageNum, int pageSize)
+    {
+        PageHelper.startPage(Math.max(1, pageNum), Math.max(1, Math.min(20, pageSize)));
+        List<Map<String, Object>> rows = orderMapper.selectBuyerPurchases(buyerId, filters);
+        return Map.of("rows", rows, "total", new PageInfo<>(rows).getTotal(),
+                "counts", orderMapper.selectBuyerPurchaseCounts(buyerId),
+                "genres", orderMapper.selectBuyerPurchaseCategories(buyerId));
     }
 
     public SysOrder selectOrderById(Long orderId)

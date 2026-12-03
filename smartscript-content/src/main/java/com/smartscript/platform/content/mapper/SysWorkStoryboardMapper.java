@@ -7,10 +7,9 @@ import com.smartscript.platform.content.domain.SysWorkStoryboard;
 /** 作品分镜目录数据层。 */
 public interface SysWorkStoryboardMapper
 {
-    List<SysWorkStoryboard> selectByWorkId(Long workId);
-
-    /** 公开目录：只取审核通过且关联正常章节的分镜。 */
-    List<SysWorkStoryboard> selectApprovedByWorkId(Long workId);
+    List<SysWorkStoryboard> selectForWork(@Param("workId") Long workId, @Param("owner") boolean owner,
+            @Param("includeContent") boolean includeContent, @Param("chapterId") Long chapterId,
+            @Param("storyboardId") Long storyboardId);
 
     /** 公开目录中审核通过的分镜数量。 */
     int countApprovedByWorkId(Long workId);

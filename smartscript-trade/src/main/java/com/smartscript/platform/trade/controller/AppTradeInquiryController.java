@@ -1,5 +1,7 @@
 package com.smartscript.platform.trade.controller;
 
+import com.github.pagehelper.PageHelper;
+import com.github.pagehelper.PageInfo;
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
@@ -89,21 +91,14 @@ public class AppTradeInquiryController
             query.setKeyword(keyword);
         }
 
-        // 调用 service 查询
+        PageHelper.startPage(Math.max(1, pageNum), Math.max(1, Math.min(100, pageSize)));
         List<SysInquiry> list = inquiryService.selectInquiryList(query);
         // 库存元→APP分
         list.forEach(i -> i.setBudget(yuanToFen(i.getBudget())));
 
-        // 手动分页
-        int total = list.size();
-        int fromIndex = (pageNum - 1) * pageSize;
-        int toIndex = Math.min(fromIndex + pageSize, total);
-        List<SysInquiry> pageList = (fromIndex < total) ? list.subList(fromIndex, toIndex) : List.of();
-
-        // 构建返回结果
         Map<String, Object> result = new HashMap<>();
-        result.put("total", total);
-        result.put("list", pageList);
+        result.put("total", new PageInfo<>(list).getTotal());
+        result.put("list", list);
         return AppApiResponse.ok(result);
     }
 

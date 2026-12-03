@@ -56,7 +56,8 @@ public class AppWorkStoryboardServiceImpl implements IAppWorkStoryboardService
     }
 
     @Override
-    public List<AppStoryboardDto> list(Long userId, Long workId)
+    public List<AppStoryboardDto> list(Long userId, Long workId, boolean includeContent,
+            Long chapterId, Long storyboardId)
     {
         SysWork work = workMapper.selectWorkById(workId);
         if (work == null)
@@ -65,19 +66,15 @@ public class AppWorkStoryboardServiceImpl implements IAppWorkStoryboardService
         }
 
         boolean owner = userId != null && userId.equals(work.getAuthorId());
-        if (owner)
-        {
-            return toDtos(storyboardMapper.selectByWorkId(workId), true, true, work);
-        }
-
         // 作品详情本身只对已上架作品公开；分镜目录沿用同一可见性口径。
-        if (workMapper.selectAppWorkById(workId) == null)
+        if (!owner && workMapper.selectAppWorkById(workId) == null)
         {
             return List.of();
         }
 
-        boolean authorized = isWorkAuthorized(workId, userId);
-        return toDtos(storyboardMapper.selectApprovedByWorkId(workId), authorized, false, work);
+        boolean authorized = owner || isWorkAuthorized(workId, userId);
+        var rows = storyboardMapper.selectForWork(workId, owner, includeContent, chapterId, storyboardId);
+        return toDtos(rows, authorized, owner, work, chapterId != null || storyboardId != null);
     }
 
     @Override
@@ -92,25 +89,33 @@ public class AppWorkStoryboardServiceImpl implements IAppWorkStoryboardService
     }
 
     private List<AppStoryboardDto> toDtos(List<SysWorkStoryboard> rows, boolean fullAccess, boolean owner,
-            SysWork work)
+            SysWork work, boolean singleChapter)
     {
         if (rows == null || rows.isEmpty())
         {
             return List.of();
         }
-        SysWorkChapter query = new SysWorkChapter();
-        query.setWorkId(work.getWorkId());
-        if (!owner) query.setStatus("0");
         Map<Long, SysWorkChapter> chapters = new HashMap<>();
-        for (SysWorkChapter chapter : chapterMapper.selectChapterListByWorkId(query))
+        if (singleChapter)
         {
-            chapters.put(chapter.getChapterId(), chapter);
+            SysWorkChapter chapter = chapterMapper.selectChapterMeta(rows.get(0).getChapterId());
+            if (chapter != null) chapters.put(chapter.getChapterId(), chapter);
+        }
+        else
+        {
+            SysWorkChapter query = new SysWorkChapter();
+            query.setWorkId(work.getWorkId());
+            if (!owner) query.setStatus("0");
+            for (SysWorkChapter chapter : chapterMapper.selectChapterListByWorkId(query))
+            {
+                chapters.put(chapter.getChapterId(), chapter);
+            }
         }
         List<AppStoryboardDto> result = new java.util.ArrayList<>(rows.size());
         for (SysWorkStoryboard row : rows)
         {
             SysWorkChapter chapter = chapters.get(row.getChapterId());
-            if (chapter == null)
+            if (chapter == null || (!owner && !WorkStatusDeriver.isChapterReaderVisible(chapter.getStatus())))
             {
                 continue;
             }

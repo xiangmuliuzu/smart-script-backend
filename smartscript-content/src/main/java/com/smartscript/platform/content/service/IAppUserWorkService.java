@@ -26,6 +26,8 @@ public interface IAppUserWorkService
      * @return {work, tags, chapters, latestReview, blueprint?}
      */
     Map<String, Object> getWorkDetail(Long userId, Long workId);
+    Map<String, Object> getWorkDetail(Long userId, Long workId, boolean includeChapterContent, Long editorChapterId);
+    SysWorkChapter getChapter(Long userId, Long workId, Long chapterId);
 
     /**
      * 修改作品基本信息（标题/简介/封面/标签）
@@ -180,6 +182,8 @@ public interface IAppUserWorkService
      * @return 作品列表（含派生 status、分类名、审核意见摘要、创建/更新时间），按更新时间倒序
      */
     List<Map<String, Object>> listWorks(Long userId, String statusFilter, String keyword, String workType);
+    Map<String, Object> pageWorks(Long userId, String status, String keyword, String workType, String shelfStatus,
+            String editedFrom, String editedThrough, boolean shelf, int pageNum, int pageSize);
 
     Map<String, Object> listRecentWorks(Long userId, int pageNum, int pageSize);
 

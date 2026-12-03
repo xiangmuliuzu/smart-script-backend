@@ -35,6 +35,7 @@ public class SysCopyrightCert extends BaseEntity
     private Date certTime;
 
     private String workName;
+    private String workCover;
     private String userName;
 
     public Long getCertId() { return certId; }
@@ -66,6 +67,8 @@ public class SysCopyrightCert extends BaseEntity
 
     public String getWorkName() { return workName; }
     public void setWorkName(String workName) { this.workName = workName; }
+    public String getWorkCover() { return workCover; }
+    public void setWorkCover(String workCover) { this.workCover = workCover; }
 
     public String getUserName() { return userName; }
     public void setUserName(String userName) { this.userName = userName; }

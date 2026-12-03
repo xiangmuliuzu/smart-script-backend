@@ -57,7 +57,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 				AND status = #{status}
 			</if>
 		</where>
-		order by sort, tag_id
+		order by sort is null, sort, tag_id
 	</select>
 
 	<select id="selectTagById" parameterType="Long" resultMap="SysTagResult">

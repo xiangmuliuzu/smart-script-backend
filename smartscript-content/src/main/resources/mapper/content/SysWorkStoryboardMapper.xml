@@ -31,31 +31,19 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="remark" column="remark"/>
     </resultMap>
 
-    <select id="selectByWorkId" parameterType="java.lang.Long" resultMap="SysWorkStoryboardResult">
-        select storyboard_id, work_id, chapter_id, chapter_title, content, word_count,
-               source, status, reviewer_id, review_time, reject_reason,
-               ai_result, ai_risk_level, ai_sensitive_words, ai_start_time, ai_end_time,
-               create_by, create_time, update_by, update_time, remark
-        from sys_work_storyboard
-        where work_id = #{workId} and is_deleted = 0
-        order by chapter_id asc, storyboard_id asc
-    </select>
-
-    <!--
-        公开分镜目录：作品是否已上架由服务层判定，这里只返回审核通过、未删除，
-        且仍关联正常章节的分镜。正文是否属于试读范围由服务层按章节规则裁剪。
-    -->
-    <select id="selectApprovedByWorkId" parameterType="java.lang.Long" resultMap="SysWorkStoryboardResult">
-        select s.storyboard_id, s.work_id, s.chapter_id, s.chapter_title, s.content, s.word_count,
+    <select id="selectForWork" resultMap="SysWorkStoryboardResult">
+        select s.storyboard_id, s.work_id, s.chapter_id, s.chapter_title, s.word_count,
                s.source, s.status, s.reviewer_id, s.review_time, s.reject_reason,
-               s.ai_result, s.ai_risk_level, s.ai_sensitive_words, s.ai_start_time, s.ai_end_time,
+               s.ai_risk_level, s.ai_start_time, s.ai_end_time,
                s.create_by, s.create_time, s.update_by, s.update_time, s.remark
+        <if test="includeContent">, s.content, s.ai_result, s.ai_sensitive_words</if>
         from sys_work_storyboard s
-        inner join sys_work_chapter c on c.chapter_id = s.chapter_id and c.status = '0'
-        where s.work_id = #{workId}
-          and s.status = 'approved'
-          and s.is_deleted = 0
-        order by c.chapter_no asc, s.storyboard_id asc
+        inner join sys_work_chapter c on c.chapter_id = s.chapter_id and c.work_id = s.work_id
+        where s.work_id = #{workId} and s.is_deleted = 0
+        <if test="!owner">and s.status = 'approved' and c.status = '0'</if>
+        <if test="chapterId != null">and s.chapter_id = #{chapterId}</if>
+        <if test="storyboardId != null">and s.storyboard_id = #{storyboardId}</if>
+        order by <choose><when test="owner">s.chapter_id</when><otherwise>c.chapter_no</otherwise></choose>, s.storyboard_id asc
     </select>
 
     <select id="countApprovedByWorkId" parameterType="java.lang.Long" resultType="int">
