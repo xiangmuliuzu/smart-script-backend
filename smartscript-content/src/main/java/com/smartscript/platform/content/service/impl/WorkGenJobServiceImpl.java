@@ -202,6 +202,12 @@ public class WorkGenJobServiceImpl implements IWorkGenJobService
     }
 
     @Override
+    public WorkGenJob latestActive(Long userId)
+    {
+        return jobMapper.selectLatestActiveByUserId(userId);
+    }
+
+    @Override
     public WorkGenJob resume(Long userId, Long workId, Long jobId)
     {
         WorkGenJob job = jobMapper.selectByJobId(workId, jobId);
@@ -841,6 +847,10 @@ public class WorkGenJobServiceImpl implements IWorkGenJobService
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("jobId", job.getJobId());
         data.put("workId", job.getWorkId());
+        if (job.getWorkTitle() != null)
+        {
+            data.put("workTitle", job.getWorkTitle());
+        }
         data.put("status", job.getStatus());
         data.put("total", job.getTotal());
         data.put("doneCount", job.getDoneCount());
