@@ -57,4 +57,24 @@ public interface SysWorkReviewRecordMapper
      * @return 影响行数
      */
     public int insertRecord(SysWorkReviewRecord record);
+
+    /**
+     * 按审核目标查询审核记录（target_type + target_id，按创建时间倒序）
+     *
+     * @param targetType 目标类型（work / video）
+     * @param targetId   目标ID
+     * @return 审核记录集合
+     */
+    public List<SysWorkReviewRecord> selectByTarget(@Param("targetType") String targetType,
+            @Param("targetId") Long targetId);
+
+    /**
+     * 查询审核目标是否存在审核中记录
+     *
+     * @param targetType 目标类型（work / video）
+     * @param targetId   目标ID
+     * @return 记录数（0=无）
+     */
+    public int countPendingByTarget(@Param("targetType") String targetType,
+            @Param("targetId") Long targetId);
 }

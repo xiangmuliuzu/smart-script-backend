@@ -18,6 +18,7 @@
         <result property="remark"       column="remark"          />
         <result property="workTitle"    column="work_title"     />
         <result property="workType"     column="work_type"      />
+        <result property="linkedWorkTitle" column="linked_work_title" />
         <result property="authorName"   column="author_name"    />
         <result property="userId"       column="user_id"        />
         <result property="aiScore"      column="ai_score"       />
@@ -27,12 +28,17 @@
         SELECT r.review_id, r.target_type, r.target_id, r.status, r.ai_result,
                r.review_opinion, r.reviewer_id, r.review_end_time,
                r.create_by, r.created_at, r.update_by, r.update_time, r.remark,
-               w.title as work_title, w.work_type,
-               u.nick_name as author_name, w.author_id as user_id,
-               CAST(JSON_EXTRACT(r.ai_result, '$.score') AS UNSIGNED) as ai_score
+               COALESCE(w.title, v.title) AS work_title,
+               w.work_type,
+               COALESCE(vw.title, '') AS linked_work_title,
+               u.nick_name AS author_name,
+               COALESCE(w.author_id, v.owner_id) AS user_id,
+               CAST(JSON_EXTRACT(r.ai_result, '$.score') AS UNSIGNED) AS ai_score
         FROM sys_review_record r
         LEFT JOIN sys_work w ON r.target_id = w.work_id AND r.target_type = 'work'
-        LEFT JOIN sys_user u ON w.author_id = u.user_id
+        LEFT JOIN sys_work_video v ON r.target_id = v.video_id AND r.target_type = 'video'
+        LEFT JOIN sys_work vw ON v.work_id = vw.work_id
+        LEFT JOIN sys_user u ON u.user_id = COALESCE(w.author_id, v.owner_id)
     </sql>
 
     <select id="selectReviewRecordList" parameterType="com.smartscript.platform.review.domain.ReviewRecord" resultMap="ReviewRecordResult">

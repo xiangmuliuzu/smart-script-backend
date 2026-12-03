@@ -29,6 +29,43 @@
         ORDER BY chapter_no ASC, chapter_id ASC
     </select>
 
+    <!-- 视频审核：基础信息 -->
+    <select id="selectVideoContent" resultType="java.util.Map">
+        SELECT v.video_id AS videoId,
+               v.video_no AS videoNo,
+               v.title AS title,
+               v.cover_url AS coverUrl,
+               v.summary AS summary,
+               v.status AS status,
+               v.duration_seconds AS durationSeconds,
+               v.video_url AS videoUrl,
+               v.generation_status AS generationStatus,
+               v.source_storyboard_id AS sourceStoryboardId,
+               v.work_id AS workId,
+               w.title AS workTitle
+        FROM sys_work_video v
+        LEFT JOIN sys_work w ON v.work_id = w.work_id
+        WHERE v.video_id = #{videoId}
+          AND v.is_deleted = 0
+    </select>
+
+    <!-- 视频审核：来源分镜（一条视频只对应一个分镜，正文在 service 层转纯文本） -->
+    <select id="selectVideoStoryboard" resultType="java.util.Map">
+        SELECT s.storyboard_id AS storyboardId,
+               s.chapter_id AS chapterId,
+               s.chapter_title AS chapterTitle,
+               s.word_count AS wordCount,
+               s.status AS status,
+               s.content AS content,
+               c.chapter_no AS chapterNo
+        FROM sys_work_video v
+        INNER JOIN sys_work_storyboard s
+                ON s.storyboard_id = v.source_storyboard_id AND s.is_deleted = 0
+        LEFT JOIN sys_work_chapter c ON s.chapter_id = c.chapter_id
+        WHERE v.video_id = #{videoId}
+          AND v.is_deleted = 0
+    </select>
+
     <!-- 以最新整部作品审核为准；未填写正文的章节骨架保留草稿。 -->
     <update id="applyChapterReviewResult">
         UPDATE sys_work_chapter c

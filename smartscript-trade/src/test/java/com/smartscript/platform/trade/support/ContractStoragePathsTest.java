@@ -17,18 +17,22 @@ class ContractStoragePathsTest
 {
     private static final LocalDate DAY = LocalDate.of(2026, 11, 11);
 
+    /** 不带日期的重载以当前时间为准，期望值必须跟着当月走，否则跨月即红。 */
+    private static final String THIS_MONTH = String.format("%d/%02d",
+            LocalDate.now().getYear(), LocalDate.now().getMonthValue());
+
     @Test
     void nestsArtifactsUnderYearMonthAndContract()
     {
         assertEquals("upload/contract/2026/11/c16", ContractStoragePaths.contractDir(16L, DAY));
-        assertEquals("upload/contract/2026/11/c16/u3f9a1b2c_source.pdf",
+        assertEquals("upload/contract/" + THIS_MONTH + "/c16/u3f9a1b2c_source.pdf",
                 ContractStoragePaths.sourcePdfKey(16L, "u3f9a1b2c"));
-        assertEquals("upload/contract/2026/11/c16/u3f9a1b2c_page_0.png",
+        assertEquals("upload/contract/" + THIS_MONTH + "/c16/u3f9a1b2c_page_0.png",
                 ContractStoragePaths.pagePngKey(16L, "u3f9a1b2c", 0));
-        assertEquals("upload/contract/2026/11/c16/signed/CT20261111A001_signed.pdf",
+        assertEquals("upload/contract/" + THIS_MONTH + "/c16/signed/CT20261111A001_signed.pdf",
                 ContractStoragePaths.signedPdfKey(16L, "CT20261111A001"));
         assertTrue(ContractStoragePaths.stampKey(16L, "buyer_signature", ".png")
-                .startsWith("upload/contract/2026/11/c16/stamp/buyer_signature_"));
+                .startsWith("upload/contract/" + THIS_MONTH + "/c16/stamp/buyer_signature_"));
     }
 
     @Test
@@ -50,7 +54,7 @@ class ContractStoragePathsTest
     void contractNoIsStrippedBeforeBecomingFileName()
     {
         assertTrue(ContractStoragePaths.signedPdfKey(16L, "CT-001/../x").endsWith("/signed/CT-001x_signed.pdf"));
-        assertEquals("upload/contract/2026/11/c16/signed/contract_signed.pdf",
+        assertEquals("upload/contract/" + THIS_MONTH + "/c16/signed/contract_signed.pdf",
                 ContractStoragePaths.signedPdfKey(16L, null));
     }
 

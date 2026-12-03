@@ -250,9 +250,11 @@
         JOIN user_notification n ON n.id = r.notification_id
         WHERE r.user_id = #{userId}
           AND r.deleted_flag = 0
-        <if test="type != null and type != ''">
-            AND n.type = #{type}
-        </if>
+        <choose>
+            <when test="type == 'TRADE_NOTICES'">AND (n.type = 'TRANSACTION' OR n.business_type IN ('ORDER', 'INQUIRY', 'CONTRACT', 'TRADE', 'QUOTE'))</when>
+            <when test="type == 'RIGHTS_NOTICES'">AND (n.type IN ('COPYRIGHT', 'SEAL') OR n.business_type IN ('COPYRIGHT', 'SEAL', 'COPYRIGHT_APPLY', 'COPYRIGHT_CERT'))</when>
+            <when test="type != null and type != ''">AND n.type = #{type}</when>
+        </choose>
         <if test="portalRole != null and portalRole != ''">
             AND (n.audience IS NULL OR n.audience = 'BOTH' OR n.audience = #{portalRole})
         </if>

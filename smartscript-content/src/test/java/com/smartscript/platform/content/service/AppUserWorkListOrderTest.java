@@ -10,6 +10,8 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import com.github.pagehelper.Page;
+import com.github.pagehelper.PageHelper;
 import com.smartscript.platform.content.domain.SysWork;
 import com.smartscript.platform.content.mapper.AppAiWriteRecordMapper;
 import com.smartscript.platform.content.mapper.SysContentWorkMapper;
@@ -85,5 +87,22 @@ class AppUserWorkListOrderTest
 
         assertEquals(List.of(9L, 4L), result.stream().map(item -> item.get("workId")).toList());
         assertEquals("draft", result.get(0).get("status"));
+    }
+
+    @Test
+    void recentWorksKeepsTheTotalFromTheDatabasePage()
+    {
+        when(workMapper.selectWorkListByAuthor(OWNER)).thenAnswer(invocation -> {
+            Page<SysWork> page = PageHelper.getLocalPage();
+            assertEquals(2, page.getPageNum());
+            assertEquals(10, page.getPageSize());
+            page.setTotal(127);
+            page.add(workOf(9L, "本页作品"));
+            PageHelper.clearPage();
+            return page;
+        });
+        Map<String, Object> result = service.listRecentWorks(OWNER, 2, 10);
+        assertEquals(127L, result.get("total"));
+        assertEquals(1, ((List<?>) result.get("list")).size());
     }
 }

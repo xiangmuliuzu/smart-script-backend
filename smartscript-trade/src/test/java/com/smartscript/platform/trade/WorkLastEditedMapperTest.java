@@ -1,6 +1,7 @@
 package com.smartscript.platform.trade;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.InputStream;
@@ -31,6 +32,13 @@ class WorkLastEditedMapperTest
         var inquiry = new SysInquiry();
         inquiry.setBuyerId(7L);
         assertTimestampProjection(config, SysOrderMapper.class, "selectOrderList", order, "work_last_edited_at", "o.buyer_id = ?");
+        var orderList = config.getMappedStatement(SysOrderMapper.class.getName() + ".selectOrderList");
+        assertFalse(orderList.getBoundSql(order).getSql().contains("o.status in"));
+        order.getParams().put("todoOnly", true);
+        assertTrue(orderList.getBoundSql(order).getSql().contains("o.status in ('confirmed', 'paying', 'escrow_pending', 'delivering')"));
+        var activity = config.getMappedStatement(SysOrderMapper.class.getName() + ".selectBuyerActivity").getBoundSql(Map.of("buyerId", 7L));
+        assertTrue(activity.getSql().contains("o.buyer_id = ?") && activity.getSql().contains("i.buyer_id = ?"));
+        assertTrue(activity.getSql().contains("order by activity.eventTime desc"));
         assertTimestampProjection(config, SysInquiryMapper.class, "selectInquiryList", inquiry, "work_last_edited_at", "i.buyer_id = ?");
         assertTimestampProjection(config, SysContentWorkMapper.class, "selectWorkListByAuthor", Map.of("authorId", 7L), "last_edited_at", "w.author_id = ?");
     }
