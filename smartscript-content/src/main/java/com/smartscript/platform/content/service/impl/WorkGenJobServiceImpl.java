@@ -17,6 +17,7 @@ import com.smartscript.platform.content.domain.WorkGenEpisode;
 import com.smartscript.platform.content.domain.WorkGenJob;
 import com.smartscript.platform.content.dto.AppAiWriteRequest;
 import com.smartscript.platform.content.dto.AppAiWriteResult;
+import com.smartscript.platform.content.exception.AiQuotaInsufficientException;
 import com.smartscript.platform.content.mapper.WorkGenJobMapper;
 import com.smartscript.platform.content.service.IAppUserWorkService;
 import com.smartscript.platform.content.service.IAppWorkLedgerService;
@@ -377,6 +378,11 @@ public class WorkGenJobServiceImpl implements IWorkGenJobService
                     failure = e;
                     next.setAttempts(attempt);
                     log.warn("第{}集生成失败（第{}次）jobId={}：{}", next.getNo(), attempt, job.getJobId(), e.getMessage());
+                    // 积分不足不是网络抖动，重试只会继续白烧 token：立即停下等用户充值。
+                    if (isQuotaFailure(e))
+                    {
+                        break;
+                    }
                 }
             }
 
@@ -398,7 +404,7 @@ public class WorkGenJobServiceImpl implements IWorkGenJobService
     }
 
     /** 生成并落库一集。 */
-    private void executeEpisode(WorkGenJob job, WorkGenEpisode episode)
+    private void executeEpisode(WorkGenJob job, WorkGenEpisode episode) throws Exception
     {
         Long userId = job.getUserId();
         Long workId = job.getWorkId();
@@ -475,6 +481,10 @@ public class WorkGenJobServiceImpl implements IWorkGenJobService
         }
         catch (Exception e)
         {
+            if (isQuotaFailure(e))
+            {
+                throw e;
+            }
             log.warn("第{}集摘要生成失败 workId={}：{}", episode.getNo(), workId, e.getMessage());
             episode.setError(clip("摘要/台账更新失败：" + e.getMessage(), 300));
         }
@@ -489,6 +499,10 @@ public class WorkGenJobServiceImpl implements IWorkGenJobService
         }
         catch (Exception e)
         {
+            if (isQuotaFailure(e))
+            {
+                throw e;
+            }
             log.warn("第{}集章节资料生成失败 workId={}：{}", episode.getNo(), workId, e.getMessage());
             episode.setError(clip("本章人物/物品/关系整理失败：" + e.getMessage(), 300));
         }
@@ -538,7 +552,7 @@ public class WorkGenJobServiceImpl implements IWorkGenJobService
      * 重写只覆盖本集正文，事件卡节点、结尾钩子与台账状态不动。
      */
     private String reviewAndRewrite(WorkGenJob job, WorkGenEpisode episode, SysWorkChapter chapter,
-            String text, String basePrompt, String prevTail, SysWorkLedger ledger)
+            String text, String basePrompt, String prevTail, SysWorkLedger ledger) throws Exception
     {
         String current = text;
         boolean rewritten = false;
@@ -553,6 +567,10 @@ public class WorkGenJobServiceImpl implements IWorkGenJobService
             }
             catch (Exception e)
             {
+                if (isQuotaFailure(e))
+                {
+                    throw e;
+                }
                 log.warn("第{}集验收调用失败，跳过回灌重写 workId={}：{}", episode.getNo(), job.getWorkId(), e.getMessage());
                 return current;
             }
@@ -614,6 +632,10 @@ public class WorkGenJobServiceImpl implements IWorkGenJobService
             }
             catch (Exception e)
             {
+                if (isQuotaFailure(e))
+                {
+                    throw e;
+                }
                 log.warn("第{}集重写后复检失败 workId={}：{}", episode.getNo(), job.getWorkId(), e.getMessage());
             }
             if (finalReview != null)
@@ -830,6 +852,21 @@ public class WorkGenJobServiceImpl implements IWorkGenJobService
             }
         }
         return done;
+    }
+
+    /** 积分不足可能被下游服务包装，沿 cause 链识别，避免误当成普通 AI 抖动继续重试。 */
+    private static boolean isQuotaFailure(Throwable e)
+    {
+        Throwable cur = e;
+        while (cur != null)
+        {
+            if (cur instanceof AiQuotaInsufficientException)
+            {
+                return true;
+            }
+            cur = cur.getCause();
+        }
+        return false;
     }
 
     private static String clip(String text, int limit)

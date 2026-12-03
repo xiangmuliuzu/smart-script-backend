@@ -101,6 +101,8 @@ class AiQuotaCheckTest
     void write_quotaEnough_ok() throws Exception
     {
         when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), eq(USER_ID))).thenReturn(100);
+        when(jdbcTemplate.update(anyString(), any(), any(), any())).thenReturn(1);
+        when(jdbcTemplate.update(anyString(), any(), any(), any(), any(), any())).thenReturn(1);
         when(aiServiceClient.write(anyString(), org.mockito.ArgumentMatchers.nullable(String.class),
                 org.mockito.ArgumentMatchers.nullable(String.class)))
                 .thenReturn(new AiCallResult("生成的内容", 150, "deepseek-flash"));
@@ -114,6 +116,25 @@ class AiQuotaCheckTest
                 .write(anyString(), org.mockito.ArgumentMatchers.nullable(String.class),
                         org.mockito.ArgumentMatchers.nullable(String.class));
         verify(writeRecordMapper, org.mockito.Mockito.times(1)).insertWriteRecord(any());
+    }
+
+    @Test
+    @DisplayName("余额只剩1分、实际扣费失败：必须抛积分不足，不能静默返回成功")
+    void write_insufficientAtDeduction_throws() throws Exception
+    {
+        // checkPoints 只校验 >=1，因此余额 1 能通过；但本次生成实际需要 10 积分，扣减 UPDATE 命中 0 行。
+        when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), eq(USER_ID))).thenReturn(1);
+        when(jdbcTemplate.update(anyString(), any(), any(), any())).thenReturn(0);
+        when(aiServiceClient.write(anyString(), org.mockito.ArgumentMatchers.nullable(String.class),
+                org.mockito.ArgumentMatchers.nullable(String.class)))
+                .thenReturn(new AiCallResult("生成的内容", 9999, "deepseek-flash"));
+
+        AppAiWriteRequest request = new AppAiWriteRequest();
+        request.setPrompt("test");
+
+        AiQuotaInsufficientException ex = assertThrows(AiQuotaInsufficientException.class,
+                () -> service.write(request));
+        assertTrue(ex.getMessage().contains("积分不足"));
     }
 
     @Test
