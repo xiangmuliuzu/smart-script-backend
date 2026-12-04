@@ -30,6 +30,19 @@ public class AppAiStoryboardRequest
     /** 关联章节标题（可选，如「第3集：夜探账房」；传入后写入提示词锁定集号，并归一化输出首行标题） */
     private String chapterTitle;
 
+    /** 分镜风格模板原文（创作者端所选风格在服务端取出的快照，可空） */
+    private String stylePrompt;
+
+    public String getStylePrompt()
+    {
+        return stylePrompt;
+    }
+
+    public void setStylePrompt(String stylePrompt)
+    {
+        this.stylePrompt = stylePrompt;
+    }
+
     public String getChapterTitle()
     {
         return chapterTitle;

@@ -44,6 +44,9 @@ public interface IAppUserWorkService
      * @param channelId 所属频道（146 男频 / 147 女频；null = 不修改）
      * @param duration 单集时长（秒；null = 不修改）
      */
+    /** 交易类型选项（字典 trade_license_type）。 */
+    java.util.List<java.util.Map<String, Object>> listTradeTypes();
+
     void updateWorkBase(Long userId, Long workId, String title, String summary, String cover,
             List<Integer> tagIds, BigDecimal price, String tradeType, Integer channelId, Integer duration);
 

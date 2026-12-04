@@ -59,7 +59,7 @@ class AppUserWorkServiceTest
         aiRecords = mock(AppAiWriteRecordMapper.class);
         aiReviewService = mock(com.smartscript.platform.review.service.AiReviewService.class);
         service = new AppUserWorkServiceImpl(workMapper, chapterMapper, reviewRecordMapper, tagMapper, aiRecords, aiReviewService,
-                mock(com.smartscript.platform.review.service.RiskCheckService.class));
+                mock(com.smartscript.platform.review.service.RiskCheckService.class), null);
     }
 
     private SysWork workOf()

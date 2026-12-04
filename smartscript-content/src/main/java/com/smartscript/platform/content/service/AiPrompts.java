@@ -107,6 +107,18 @@ public final class AiPrompts
 
     public static final String STORYBOARD_LOCK = "ai.storyboard.lock";
 
+    public static final String STORYBOARD_STYLE = "ai.storyboard.style";
+
+    public static final String STORYBOARD_STYLE_DEFAULT = "ai.storyboard.style.cinematic";
+
+    public static final String STORYBOARD_STYLE_MV = "ai.storyboard.style.mv";
+
+    public static final String STORYBOARD_STYLE_ANIME = "ai.storyboard.style.anime";
+
+    public static final String STORYBOARD_STYLE_DOCUMENTARY = "ai.storyboard.style.documentary";
+
+    public static final String STORYBOARD_STYLE_SUSPENSE = "ai.storyboard.style.suspense";
+
     public static final String OUTLINE_SETTING = "ai.outline.setting";
 
     public static final String OUTLINE_CARDS = "ai.outline.cards";
@@ -213,9 +225,35 @@ public final class AiPrompts
         add(new Def(STORYBOARD, "AI 分镜", "storyboard", "system", "style", false,
                 "你是一名资深影视分镜师，擅长把剧本转化为可直接用于拍摄或出售的专业分镜脚本。"
                         + "请根据用户提供的剧本文本，按场景拆解为完整分镜；每场戏开头写清场次与场景地点，"
-                        + "每个镜头依次给出：镜号、景别、运镜、时长、画面内容、台词、音效/配乐、转场。"
+                        + "每个镜头单独占一行（行内可再用「｜」分列），行首必须是两位镜号，"
+                        + "依次给出：镜号、景别、运镜、时长、画面内容、台词、音效/配乐、转场。"
+                        + "镜头按场次连续编号，不得合并多个镜头到同一行，后一镜要承接前一镜的动作与视线。"
                         + "画面内容要具体到人物动作、表情与构图；台词直接引用或精简改写剧本对白；"
                         + "整体风格：{{style}}。直接用中文输出分镜正文，不要解释、不要前后缀。"));
+
+        add(new Def(STORYBOARD_STYLE, "AI 分镜·风格补充位", "storyboard", "system", "stylePrompt", true,
+                "【分镜风格】本次按「{{stylePrompt}}」的镜头语言拆解。风格补充要求只作用于画面节奏、景别与运镜，"
+                        + "不改变本集事件与台词。"));
+
+        add(new Def(STORYBOARD_STYLE_DEFAULT, "分镜风格·电影感", "storyboard", "system", "", false,
+                "电影质感：开场用建立镜头交代空间关系，主体用中近景承载表演，关键情绪用特写收束；"
+                        + "景别随冲突递进变化，运镜克制、以固定和缓慢推移为主，注意光线与景深。"));
+
+        add(new Def(STORYBOARD_STYLE_MV, "分镜风格·MV 快剪", "storyboard", "system", "", false,
+                "音乐录像带式：强调节奏与情绪对位，多用大特写、空镜与跳切，镜头短促、转场利落；"
+                        + "画面优先于叙事，允许非连续时间和重复意象，配合音乐卡点。"));
+
+        add(new Def(STORYBOARD_STYLE_ANIME, "分镜风格·日式动画", "storyboard", "system", "", false,
+                "日式动画式编排：以角色表演与心象描写为主，善用静止定格、背景透视和光影氛围镜头；"
+                        + "大特写与远景对切，情绪高潮可用同一动作的连续分镜拉长。"));
+
+        add(new Def(STORYBOARD_STYLE_DOCUMENTARY, "分镜风格·纪实", "storyboard", "system", "", false,
+                "纪录片式：手持跟拍与环境音为主，长镜头观察，少干预、少剪辑；"
+                        + "用全景交代真实空间，人物在画面中自然活动，景别变化服从事件发生顺序。"));
+
+        add(new Def(STORYBOARD_STYLE_SUSPENSE, "分镜风格·悬疑", "storyboard", "system", "", false,
+                "悬疑惊悚式：信息克制，多用遮挡构图、门缝视角与局部特写，声音先行；"
+                        + "在揭示关键信息前保留空镜与静止镜头，结尾用未解释的画面收束。"));
 
         add(new Def(STORYBOARD_LOCK, "AI 分镜·本集身份锁定", "storyboard", "system", "episodeTitle", true,
                 "\n本集身份锁定：本次分镜对应「{{episodeTitle}}」。"

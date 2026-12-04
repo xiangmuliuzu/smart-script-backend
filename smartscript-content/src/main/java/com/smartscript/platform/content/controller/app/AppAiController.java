@@ -477,6 +477,33 @@ public class AppAiController
     }
 
     /**
+     * 分镜风格模板（管理端「提示词配置」可编辑，创作者端只能选用）。
+     *
+     * @return data = [{key, name, content}, ...]；电影感 / MV / 日式动画 / 纪实 / 悬疑
+     */
+    @GetMapping("/storyboard-styles")
+    public AppApiResponse<List<Map<String, Object>>> storyboardStyles()
+    {
+        List<Map<String, Object>> list = new java.util.ArrayList<>();
+        for (String key : new String[] {
+                AiPrompts.STORYBOARD_STYLE_DEFAULT, AiPrompts.STORYBOARD_STYLE_MV,
+                AiPrompts.STORYBOARD_STYLE_ANIME, AiPrompts.STORYBOARD_STYLE_DOCUMENTARY,
+                AiPrompts.STORYBOARD_STYLE_SUSPENSE })
+        {
+            AiPrompts.Def def = AiPrompts.def(key);
+            if (def == null)
+            {
+                continue;
+            }
+            list.add(Map.of(
+                    "key", key,
+                    "name", def.getName().replace("分镜风格·", ""),
+                    "content", aiPromptService.template(key)));
+        }
+        return AppApiResponse.ok(list);
+    }
+
+    /**
      * AI 生图提示词模板（供创作者端运行时取词，管理端「提示词配置」可编辑）。
      *
      * 只返回生图链路需要的 ai.image.* 分组，取当前生效模板原文（库内 status=0 优先，
@@ -823,6 +850,8 @@ public class AppAiController
         request.setModel(trimToNull(asString(body, "model")));
         // 关联章节：前端回车标题（chapterTitle），后端据此锁定集号并归一化输出首行标题
         request.setChapterTitle(trimToNull(asString(body, "chapterTitle", "chapter_title")));
+        // 分镜风格模板原文（创作者端选中风格后由服务端取模板再回传，管理端修改即时生效）
+        request.setStylePrompt(trimToNull(asString(body, "stylePrompt", "style_prompt")));
         try
         {
             return AppApiResponse.ok(aiWriteService.storyboard(request));
@@ -863,6 +892,7 @@ public class AppAiController
         request.setModel(trimToNull(asString(body, "model")));
         // 关联章节：前端回车标题（chapterTitle），后端据此锁定集号并归一化输出首行标题
         request.setChapterTitle(trimToNull(asString(body, "chapterTitle", "chapter_title")));
+        request.setStylePrompt(trimToNull(asString(body, "stylePrompt", "style_prompt")));
         return streamResponse(servletRequest, delta -> {
             if (script == null) throw new IllegalArgumentException("剧本内容不能为空，请填写后重试");
             AppAiStoryboardResult result = aiWriteService.storyboardStream(request, delta);

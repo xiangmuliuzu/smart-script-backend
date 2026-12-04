@@ -1333,12 +1333,22 @@ public class AiServiceClient
         return storyboard(script, style, skillContent, null, baseUrl, apiKey, model);
     }
 
+    /** 非流式分镜，带风格模板原文（快照）。 */
+    public AiCallResult storyboard(String script, String style, String skillContent, String episodeTitle,
+                                   String stylePrompt, String baseUrl, String apiKey, String model)
+    {
+        String styleHint = (style == null || style.isBlank()) ? "电影感" : style;
+        String system = storyboardSystem(styleHint, episodeTitle, stylePrompt);
+        String user = "\u5267\u672c\u6587\u672c\uff1a\n" + script;
+        return chat(appendSkill(system, skillContent), user, baseUrl, apiKey, model, tokenLimit("storyboard", DEFAULT_STORYBOARD_FALLBACK));
+    }
+
     /** 同 {@link #storyboard(String, String, String, String, String, String)}，带本集集号与标题（防止模型自拟「第一集」）。 */
     public AiCallResult storyboard(String script, String style, String skillContent, String episodeTitle,
                                    String baseUrl, String apiKey, String model)
     {
         String styleHint = (style == null || style.isBlank()) ? "电影感" : style;
-        String system = storyboardSystem(styleHint, episodeTitle);
+        String system = storyboardSystem(styleHint, episodeTitle, null);
         String user = "剧本文本：\n" + script;
         return chat(appendSkill(system, skillContent), user, baseUrl, apiKey, model,
                 tokenLimit("storyboard", DEFAULT_STORYBOARD_FALLBACK));
@@ -1351,15 +1361,18 @@ public class AiServiceClient
      * 分镜 system 提示词：风格 + 本集身份锁定。
      * 模型没有集号上下文时会自拟「第一集」并改写集名，这里把集号与集名写死，要求首行原样输出。
      */
-    private String storyboardSystem(String styleHint, String episodeTitle)
+    /** 分镜系统提示：基础分镜要求 + 可选风格模板（管理端可编辑）+ 本集身份锁定。 */
+    private String storyboardSystem(String styleHint, String episodeTitle, String stylePrompt)
     {
         String base = promptOf(AiPrompts.STORYBOARD, java.util.Collections.singletonMap("style", styleHint));
+        String style = stylePrompt == null || stylePrompt.isBlank() ? "" : stylePrompt.trim();
+        String styled = base + promptOf(AiPrompts.STORYBOARD_STYLE, java.util.Collections.singletonMap("stylePrompt", style));
         if (episodeTitle == null || episodeTitle.isBlank())
         {
-            return base;
+            return styled;
         }
         String title = episodeTitle.trim();
-        return base + promptOf(AiPrompts.STORYBOARD_LOCK, java.util.Collections.singletonMap("episodeTitle", title));
+        return styled + promptOf(AiPrompts.STORYBOARD_LOCK, java.util.Collections.singletonMap("episodeTitle", title));
     }
 
     public AiCallResult writeStream(String prompt, String type, String skillContent, Consumer<String> onDelta,
@@ -1404,8 +1417,16 @@ public class AiServiceClient
                                          Consumer<String> onDelta,
                                          String baseUrl, String apiKey, String model)
     {
+        return storyboardStream(script, style, skillContent, episodeTitle, null, onDelta, baseUrl, apiKey, model);
+    }
+
+    /** 同上，带风格模板原文（快照）：跨渠道时也沿用同一份风格提示。 */
+    public AiCallResult storyboardStream(String script, String style, String skillContent, String episodeTitle,
+                                         String stylePrompt, Consumer<String> onDelta,
+                                         String baseUrl, String apiKey, String model)
+    {
         String styleHint = (style == null || style.isBlank()) ? "电影感" : style;
-        String system = storyboardSystem(styleHint, episodeTitle);
+        String system = storyboardSystem(styleHint, episodeTitle, stylePrompt);
         String user = "剧本文本：\n" + script;
         return streamChat(appendSkill(system, skillContent), user, onDelta, baseUrl, apiKey, model,
                 tokenLimit("storyboard", DEFAULT_STORYBOARD_FALLBACK));
