@@ -26,6 +26,9 @@ public interface IWorkGenJobService
     /** 查作品最近一条任务（页面刷新后恢复进度）。 */
     WorkGenJob latest(Long workId);
 
+    /** 查当前用户跨作品最近一条进行中/暂停任务（登录后全局悬浮球）。 */
+    WorkGenJob latestActive(Long userId);
+
     /** 续跑暂停/失败/取消的任务（已完成集不重复生成）。 */
     WorkGenJob resume(Long userId, Long workId, Long jobId);
 

@@ -20,6 +20,9 @@ public interface WorkGenJobMapper
     /** 查作品的最近一条任务（页面刷新后恢复进度） */
     WorkGenJob selectLatestByWorkId(@Param("workId") Long workId);
 
+    /** 查当前用户跨作品最近一条进行中/暂停任务（全局悬浮球） */
+    WorkGenJob selectLatestActiveByUserId(@Param("userId") Long userId);
+
     /** 查同一作品的执行中任务（防止重复提交并发写同一作品） */
     WorkGenJob selectRunningByWorkId(@Param("workId") Long workId);
 

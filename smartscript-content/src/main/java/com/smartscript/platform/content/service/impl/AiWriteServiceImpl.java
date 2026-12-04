@@ -291,7 +291,7 @@ public class AiWriteServiceImpl implements IAiWriteService
         Long recordId = saveRecord(identityProvider.currentUserId(), request.getWorkId(),
                 resolveWriteType(request.getType()), request.getPrompt(), content,
                 resolveModel(r), r.getTotalTokens());
-        consumePoints(identityProvider.currentUserId(), "write", recordId, r.getTotalTokens());
+        consumePointsBestEffort(identityProvider.currentUserId(), "write", recordId, r.getTotalTokens());
         return new AppAiWriteResult(content, recordId, r.isTruncated());
     }
 
@@ -311,7 +311,7 @@ public class AiWriteServiceImpl implements IAiWriteService
         Long recordId = saveRecord(identityProvider.currentUserId(), null,
                 WRITE_TYPE_POLISH, request.getContent(), content,
                 resolveModel(r), r.getTotalTokens());
-        consumePoints(identityProvider.currentUserId(), "polish", recordId, r.getTotalTokens());
+        consumePointsBestEffort(identityProvider.currentUserId(), "polish", recordId, r.getTotalTokens());
         return new AppAiWriteResult(content, recordId, r.isTruncated());
     }
 
@@ -569,6 +569,12 @@ public class AiWriteServiceImpl implements IAiWriteService
      */
     private void consumePoints(Long userId, String capability, Long businessId, int totalTokens)
     {
+        consumePoints(userId, capability, businessId, totalTokens, true);
+    }
+
+    /** 流式接口内容已经推给前端，扣费失败只留痕，不能再抛异常打断已完成的流。 */
+    private void consumePointsBestEffort(Long userId, String capability, Long businessId, int totalTokens)
+    {
         consumePoints(userId, capability, businessId, totalTokens, false);
     }
 
@@ -593,7 +599,9 @@ public class AiWriteServiceImpl implements IAiWriteService
             {
                 throw new AiQuotaInsufficientException("积分不足，本次生成需要 " + points + " 积分");
             }
-            return 0; // 既有接口的并发兜底
+            log.warn("AI积分扣减失败（余额不足），本次调用未扣费 userId={} capability={} businessId={} need={}",
+                    userId, capability, businessId, points);
+            return 0; // 仅流式接口使用：内容已推送，不能再抛异常打断已完成的响应
         }
         Integer after;
         try

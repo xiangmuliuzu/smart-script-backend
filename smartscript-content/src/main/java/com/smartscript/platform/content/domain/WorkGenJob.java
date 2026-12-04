@@ -34,6 +34,9 @@ public class WorkGenJob
 
     private Long workId;
 
+    /** 关联作品标题（全局进度查询时 JOIN sys_work 带出，不落库） */
+    private String workTitle;
+
     private Long userId;
 
     private String status;
@@ -91,6 +94,16 @@ public class WorkGenJob
     public void setWorkId(Long workId)
     {
         this.workId = workId;
+    }
+
+    public String getWorkTitle()
+    {
+        return workTitle;
+    }
+
+    public void setWorkTitle(String workTitle)
+    {
+        this.workTitle = workTitle;
     }
 
     public Long getUserId()
