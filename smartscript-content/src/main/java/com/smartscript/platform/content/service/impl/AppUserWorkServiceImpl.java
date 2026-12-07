@@ -281,8 +281,13 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
     public void updateWorkPricing(Long userId, Long workId, BigDecimal priceNonExclusive,
             BigDecimal priceExclusive, BigDecimal priceAdaptation)
     {
-        requireOwnWork(userId, workId);
+        SysWork work = requireOwnWork(userId, workId);
         requireEditable(workId, userId);
+        // 多合作方式定价仅确权作品可用；未确权作品走单一价格直接售卖（updateWorkBase 的 price 字段）
+        if (!"registered".equals(work.getCopyrightRegistrationStatus()))
+        {
+            throw new IllegalArgumentException("该作品尚未完成版权登记发证，只能设置单一价格");
+        }
         // 交易类型字典化后，定价档位不再固定三档：只校验并保存调用方实际下发的档位，
         // 未下发的档位保持原值（mapper 按非空字段更新）。
         List<BigDecimal> prices = new java.util.ArrayList<>();

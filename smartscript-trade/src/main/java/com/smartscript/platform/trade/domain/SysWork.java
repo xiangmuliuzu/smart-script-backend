@@ -24,6 +24,10 @@ public class SysWork extends BaseEntity
     private String lengthType;
     private String summary;
     private BigDecimal price;
+    /** 三档授权标价（元）：非独家 / 独家 / 改编；作者自定，直购按所选档取价 */
+    private BigDecimal priceNonExclusive;
+    private BigDecimal priceExclusive;
+    private BigDecimal priceAdaptation;
     private String tradeType;
     private Integer tradeEnabled;
     private BigDecimal negotiableMin;
@@ -80,6 +84,12 @@ public class SysWork extends BaseEntity
     public void setSummary(String summary) { this.summary = summary; }
     public BigDecimal getPrice() { return price; }
     public void setPrice(BigDecimal price) { this.price = price; }
+    public BigDecimal getPriceNonExclusive() { return priceNonExclusive; }
+    public void setPriceNonExclusive(BigDecimal priceNonExclusive) { this.priceNonExclusive = priceNonExclusive; }
+    public BigDecimal getPriceExclusive() { return priceExclusive; }
+    public void setPriceExclusive(BigDecimal priceExclusive) { this.priceExclusive = priceExclusive; }
+    public BigDecimal getPriceAdaptation() { return priceAdaptation; }
+    public void setPriceAdaptation(BigDecimal priceAdaptation) { this.priceAdaptation = priceAdaptation; }
     public String getTradeType() { return tradeType; }
     public void setTradeType(String tradeType) { this.tradeType = tradeType; }
     public Integer getTradeEnabled() { return tradeEnabled; }

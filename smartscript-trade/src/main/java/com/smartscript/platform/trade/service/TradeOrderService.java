@@ -17,10 +17,12 @@ import com.smartscript.platform.trade.domain.SysEscrow;
 import com.smartscript.platform.trade.domain.SysInquiry;
 import com.smartscript.platform.trade.domain.SysOrder;
 import com.smartscript.platform.trade.domain.SysOrderStatusLog;
+import com.smartscript.platform.trade.domain.SysWork;
 import com.smartscript.platform.trade.mapper.SysOrderMapper;
 import com.smartscript.platform.trade.mapper.SysOrderStatusLogMapper;
 import com.smartscript.platform.trade.mapper.SysEscrowMapper;
 import com.smartscript.platform.trade.mapper.SysWorkCopyrightMapper;
+import com.smartscript.platform.trade.mapper.SysWorkMapper;
 
 /**
  * C module: order query + generation service.
@@ -65,6 +67,10 @@ public class TradeOrderService
     /** 版权登记发证只读判定（跨域表）：无版权作品成单跳过合同直达付款. */
     @Autowired
     private SysWorkCopyrightMapper copyrightMapper;
+
+    /** 直购按作品三档标价取价（sys_work 只读）. */
+    @Autowired
+    private SysWorkMapper workMapper;
 
     /** 交易全生命周期站内通知统一出口。 */
     @Autowired
@@ -196,6 +202,166 @@ public class TradeOrderService
         }
 
         return order;
+    }
+
+    /** 直购允许的授权类型（与作品三档定价一一对应）。 */
+    private static final List<String> DIRECT_LICENSE_TYPES = List.of("non_exclusive", "exclusive", "adaptation");
+
+    /**
+     * 按标价直接购买：不经询盘/报价，服务端建单（金额不信任客户端）。
+     * 已确权作品按三档授权标价取价（licenseType 必填）；无版权作品单一标价直售，
+     * 忽略 licenseType、订单不落授权类型。
+     * 幂等：同一买家 + 作品 + 授权类型的非取消订单已存在则直接返回该单。
+     * 版权分流与 {@link #generateOrderFromInquiry} 一致：有版权 confirmed + 自动合同；无版权直达 paying。
+     */
+    @Transactional
+    public SysOrder createDirectOrder(Long workId, String licenseType, Long buyerId)
+    {
+        if (workId == null)
+        {
+            throw new IllegalArgumentException("缺少作品 ID");
+        }
+        if (buyerId == null)
+        {
+            throw new IllegalArgumentException("登录状态异常，请重新登录");
+        }
+        String license = licenseType == null ? "" : licenseType.trim();
+
+        SysWork work = workMapper.selectWorkById(workId);
+        if (work == null)
+        {
+            throw new IllegalArgumentException("作品不存在或已下架");
+        }
+        if (buyerId.equals(work.getAuthorId()))
+        {
+            throw new IllegalArgumentException("不能购买自己的作品");
+        }
+        if (work.getTradeEnabled() == null || work.getTradeEnabled() != 1)
+        {
+            throw new IllegalArgumentException("该作品未开启交易");
+        }
+        if (work.getIsFree() != null && work.getIsFree() == 1)
+        {
+            throw new IllegalArgumentException("免费作品无需购买");
+        }
+        boolean copyrighted = copyrightMapper.hasCertificatedCopyright(workId);
+        // 无版权＝单一标价直售：授权类型无意义，服务端忽略入参按 price 建单；
+        // 有版权才走三档取价（历史作品未配三档时回落单一价）。
+        if (copyrighted && !DIRECT_LICENSE_TYPES.contains(license))
+        {
+            throw new IllegalArgumentException("授权类型不正确，请重新选择");
+        }
+        BigDecimal total;
+        if (!copyrighted)
+        {
+            license = "";
+            total = work.getPrice();
+        }
+        else
+        {
+            BigDecimal tier = switch (license)
+            {
+                case "non_exclusive" -> work.getPriceNonExclusive();
+                case "exclusive" -> work.getPriceExclusive();
+                default -> work.getPriceAdaptation();
+            };
+            total = tier != null ? tier : work.getPrice();
+        }
+        if (total == null || total.compareTo(BigDecimal.ZERO) <= 0)
+        {
+            throw new IllegalArgumentException("该作品尚未配置标价，请通过询盘议价");
+        }
+
+        SysOrder existing = findActiveDirectOrder(workId, buyerId, copyrighted ? license : null);
+        if (existing != null)
+        {
+            return existing;
+        }
+
+        SysOrder order = new SysOrder();
+        order.setOrderNo("ORD" + Seq.getId());
+        order.setWorkId(workId);
+        order.setBuyerId(buyerId);
+        order.setSellerId(work.getAuthorId());
+        order.setOrderType("direct");
+        order.setLicenseType(copyrighted ? license : null);
+        // 暂不抽成：金额一致性 total = platformFee + sellerAmount
+        order.setTotalAmount(total);
+        order.setPlatformFee(BigDecimal.ZERO);
+        order.setSplitRate(BigDecimal.ZERO);
+        order.setSellerAmount(total);
+        order.setStatus(copyrighted ? ORDER_STATUS_CONFIRMED : ORDER_STATUS_PAYING);
+        order.setCreateBy(safeGetOperatorName());
+        order.setCreateTime(new Date());
+        orderMapper.insertOrder(order);
+
+        SysOrderStatusLog log = new SysOrderStatusLog();
+        log.setOrderId(order.getOrderId());
+        log.setFromStatus(null);
+        log.setToStatus(order.getStatus());
+        log.setOperatorId(buyerId);
+        log.setOperatorRole("buyer");
+        log.setRemark(copyrighted
+                ? "按标价直接购买（" + licenseLabel(license) + "）"
+                : "按标价直接购买（无版权直售，单一标价）；跳过合同，成单即进入付款");
+        log.setCreateBy(safeGetOperatorName());
+        log.setCreateTime(new Date());
+        logMapper.insertLog(log);
+
+        String buyerName = nicknameOf(buyerId);
+        String sellerName = work.getAuthorName() != null ? work.getAuthorName() : nicknameOf(work.getAuthorId());
+        String workTitle = work.getTitle() != null ? work.getTitle() : "作品#" + workId;
+
+        if (copyrighted)
+        {
+            contractService.autoGenerateContract(
+                    order.getOrderId(), order.getOrderNo(),
+                    buyerId, work.getAuthorId(),
+                    buyerName, sellerName, workTitle,
+                    total, license);
+        }
+
+        notifyService.notifyDirectOrderCreated(order.getOrderId(), order.getOrderNo(), workTitle,
+                total, buyerName, work.getAuthorId(), copyrighted);
+
+        return order;
+    }
+
+    /** 同一买家对该作品该授权类型的在售直购单（幂等键，非唯一索引故查询兜底；无版权直售 licenseType 为 null）。 */
+    private SysOrder findActiveDirectOrder(Long workId, Long buyerId, String licenseType)
+    {
+        List<Long> ids = jdbc.queryForList(
+                "SELECT order_id FROM sys_order WHERE work_id = ? AND buyer_id = ? AND order_type = 'direct' "
+                        + "AND license_type <=> ? AND status <> 'cancelled' ORDER BY order_id DESC LIMIT 1",
+                Long.class, workId, buyerId, licenseType);
+        return ids.isEmpty() ? null : orderMapper.selectOrderById(ids.get(0));
+    }
+
+    private static String licenseLabel(String licenseType)
+    {
+        return switch (licenseType)
+        {
+            case "exclusive" -> "独家授权";
+            case "adaptation" -> "改编授权";
+            default -> "非独家授权";
+        };
+    }
+
+    /** 昵称查询：直购链路没有询盘对象，从 sys_user 兜底取名用于合同与通知文案。 */
+    private String nicknameOf(Long userId)
+    {
+        if (userId == null)
+        {
+            return null;
+        }
+        try
+        {
+            return jdbc.queryForObject("SELECT nick_name FROM sys_user WHERE user_id = ?", String.class, userId);
+        }
+        catch (Exception e)
+        {
+            return null;
+        }
     }
 
     /**
