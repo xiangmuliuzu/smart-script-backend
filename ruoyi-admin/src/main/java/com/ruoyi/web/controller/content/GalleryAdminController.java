@@ -38,8 +38,10 @@ public class GalleryAdminController extends BaseController
                               @RequestParam(required = false) String type,
                               @RequestParam(required = false) String style,
                               @RequestParam(defaultValue = "1") int pageNum,
-                              @RequestParam(defaultValue = "10") int pageSize)
+                              @RequestParam(defaultValue = "10") int pageSize,
+                              @RequestParam(defaultValue = "false") boolean includeGroups)
     {
+        if (includeGroups) return groupedList(name, type, style, pageNum, pageSize);
         if (type != null && !type.isBlank() && !validType(type))
             throw new IllegalArgumentException("素材类型不正确");
         if (style != null && !style.isBlank() && !"unclassified".equals(style) && !validStyle(style))
@@ -75,6 +77,39 @@ public class GalleryAdminController extends BaseController
                 + where + " ORDER BY id DESC LIMIT ? OFFSET ?", args.toArray());
         TableDataInfo result = new TableDataInfo(rows, total == null ? 0 : total);
         result.setCode  (200);
+        result.setMsg("查询成功");
+        return result;
+    }
+
+    private TableDataInfo groupedList(String name, String type, String style, int pageNum, int pageSize)
+    {
+        if (type != null && !type.isBlank() && !validType(type)) throw new IllegalArgumentException("素材类型不正确");
+        if (style != null && !style.isBlank() && !"unclassified".equals(style) && !validStyle(style))
+            throw new IllegalArgumentException("图片风格不正确");
+        pageNum = Math.max(1, pageNum);
+        pageSize = Math.max(1, Math.min(pageSize, 100));
+        String source = " FROM (SELECT id,name,type,style,image_url,create_by,create_time,update_by,update_time,'image' AS recordKind FROM sys_gallery_image"
+                + " UNION ALL SELECT id,name,'character' AS type,style,NULL AS image_url,create_by,create_time,update_by,update_time,'group' AS recordKind FROM sys_gallery_group) gallery WHERE 1=1";
+        List<Object> args = new ArrayList<>();
+        if (name != null && !name.isBlank()) { source += " AND name LIKE CONCAT('%', ?, '%')"; args.add(name.trim()); }
+        if (type != null && !type.isBlank()) { source += " AND type=?"; args.add(type); }
+        if ("unclassified".equals(style)) source += " AND style IS NULL";
+        else if (style != null && !style.isBlank()) { source += " AND style=?"; args.add(style); }
+        Long total = jdbc.queryForObject("SELECT COUNT(*)" + source, Long.class, args.toArray());
+        args.add(pageSize);
+        args.add(((long) pageNum - 1) * pageSize);
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT id,name,type,style,image_url AS imageUrl,create_by AS createBy,create_time AS createTime,update_by AS updateBy,update_time AS updateTime,recordKind" + source + " ORDER BY create_time DESC,id DESC,recordKind DESC LIMIT ? OFFSET ?", args.toArray());
+        for (Map<String, Object> row : rows)
+        {
+            if ("group".equals(row.get("recordKind")))
+            {
+                Map<String, Object> views = new java.util.LinkedHashMap<>();
+                jdbc.query("SELECT angle,image_url FROM sys_gallery_group_view WHERE group_id=?", rs -> { views.put(rs.getString("angle"), rs.getString("image_url")); }, row.get("id"));
+                row.put("views", views);
+            }
+        }
+        TableDataInfo result = new TableDataInfo(rows, total == null ? 0 : total);
+        result.setCode(200);
         result.setMsg("查询成功");
         return result;
     }
@@ -185,6 +220,86 @@ public class GalleryAdminController extends BaseController
     {
         return toAjax(jdbc.update("DELETE FROM sys_gallery_image WHERE id=?", id));
     }
+
+    public static class GroupRequest
+    {
+        private String name;
+        private String style;
+        public String getName() { return name; }
+        public void setName(String name) { this.name = name; }
+        public String getStyle() { return style; }
+        public void setStyle(String style) { this.style = style; }
+    }
+
+    @PreAuthorize("@ss.hasPermi('content:gallery:add') and @ss.hasPermi('content:gallery:edit')")
+    @Log(title = "人物三视图", businessType = BusinessType.INSERT)
+    @PostMapping("/groups")
+    public AjaxResult createGroup(@RequestBody GroupRequest request)
+    {
+        String error = validate(request.name, "character", request.style);
+        if (error != null) return AjaxResult.error(error);
+        String user = getUsername();
+        KeyHolder key = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            PreparedStatement ps = connection.prepareStatement("INSERT INTO sys_gallery_group(name,style,create_by,create_time,update_by,update_time) VALUES(?,?,?,NOW(),?,NOW())", Statement.RETURN_GENERATED_KEYS);
+            ps.setString(1, request.name.trim());
+            ps.setString(2, normalizeStyle(request.style));
+            ps.setString(3, user);
+            ps.setString(4, user);
+            return ps;
+        }, key);
+        return AjaxResult.success(java.util.Collections.singletonMap("id", key.getKey().longValue()));
+    }
+
+    @PreAuthorize("@ss.hasPermi('content:gallery:edit')")
+    @Log(title = "人物三视图", businessType = BusinessType.UPDATE)
+    @PutMapping("/groups/{id}")
+    public AjaxResult editGroup(@PathVariable long id, @RequestBody GroupRequest request)
+    {
+        String error = validate(request.name, "character", request.style);
+        if (error != null) return AjaxResult.error(error);
+        return toAjax(jdbc.update("UPDATE sys_gallery_group SET name=?,style=?,update_by=?,update_time=NOW() WHERE id=?", request.name.trim(), normalizeStyle(request.style), getUsername(), id));
+    }
+
+    @PreAuthorize("@ss.hasPermi('content:gallery:remove')")
+    @Log(title = "人物三视图", businessType = BusinessType.DELETE)
+    @DeleteMapping("/groups/{id}")
+    public AjaxResult removeGroup(@PathVariable long id)
+    {
+        return toAjax(jdbc.update("DELETE FROM sys_gallery_group WHERE id=?", id));
+    }
+
+    @PreAuthorize("@ss.hasPermi('content:gallery:edit')")
+    @Log(title = "人物三视图", businessType = BusinessType.UPDATE)
+    @PostMapping("/groups/{id}/views/{angle}")
+    public AjaxResult uploadGroupView(@PathVariable long id, @PathVariable String angle, @RequestParam("file") MultipartFile file)
+    {
+        if (!validAngle(angle)) return AjaxResult.error("视角不正确");
+        Integer exists = jdbc.queryForObject("SELECT COUNT(*) FROM sys_gallery_group WHERE id=?", Integer.class, id);
+        if (exists == null || exists == 0) return AjaxResult.error("人物素材不存在");
+        Map<String, Object> uploaded;
+        try { uploaded = upload.uploadImage(file); }
+        catch (AppAuthException e)
+        {
+            if (e.getHttpStatus() == 413) return AjaxResult.error(413, "图片不能超过5MB");
+            if (e.getHttpStatus() == 400) return AjaxResult.error(400, e.getMessage());
+            return AjaxResult.error("上传失败，请稍后重试");
+        }
+        String path = (String) uploaded.get("path");
+        jdbc.update("INSERT INTO sys_gallery_group_view(group_id,angle,image_url) VALUES(?,?,?) ON DUPLICATE KEY UPDATE image_url=VALUES(image_url)", id, angle, path);
+        return AjaxResult.success(java.util.Collections.singletonMap("imageUrl", path));
+    }
+
+    @PreAuthorize("@ss.hasPermi('content:gallery:edit')")
+    @Log(title = "人物三视图", businessType = BusinessType.UPDATE)
+    @DeleteMapping("/groups/{id}/views/{angle}")
+    public AjaxResult removeGroupView(@PathVariable long id, @PathVariable String angle)
+    {
+        if (!validAngle(angle)) return AjaxResult.error("视角不正确");
+        return toAjax(jdbc.update("DELETE FROM sys_gallery_group_view WHERE group_id=? AND angle=?", id, angle));
+    }
+
+    private static boolean validAngle(String angle) { return "front".equals(angle) || "side".equals(angle) || "back".equals(angle); }
 
     private static boolean validType(String type) { return "character".equals(type) || "other".equals(type); }
     private static boolean validStyle(String style)
