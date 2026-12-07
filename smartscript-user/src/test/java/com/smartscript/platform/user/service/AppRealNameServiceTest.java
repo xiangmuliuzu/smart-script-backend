@@ -45,4 +45,36 @@ class AppRealNameServiceTest {
         assertThrows(AppAuthException.class, () -> service.submit(12L, request()));
         verifyNoInteractions(verifier);
     }
+    @Test void unavailableVerifierFallsBackToManualReview() {
+        when(storage.validate(front)).thenReturn(new byte[]{1});
+        when(storage.validate(back)).thenReturn(new byte[]{2});
+        when(verifier.verify(anyString(), anyString()))
+            .thenThrow(new AppAuthException(50000, 503, "实名认证服务暂不可用，请稍后再试"));
+        service.submitWithMaterials(12L, request(), front, back);
+        verify(mapper).insertRealName(argThat(row -> "PENDING".equals(row.getStatus())
+            && "测试用户".equals(row.getPendingRealName())));
+    }
+    @Test void mismatchStillRejectedWhenVerifierAvailable() {
+        when(storage.validate(front)).thenReturn(new byte[]{1});
+        when(storage.validate(back)).thenReturn(new byte[]{2});
+        when(verifier.verify(anyString(), anyString())).thenReturn("姓名与身份证号码不匹配");
+        assertThrows(AppAuthException.class, () -> service.submitWithMaterials(12L, request(), front, back));
+        verify(mapper, never()).insertRealName(any());
+    }
+    @Test void quotaExhaustedFallsBackToManualReview() {
+        when(storage.validate(front)).thenReturn(new byte[]{1});
+        when(storage.validate(back)).thenReturn(new byte[]{2});
+        when(verifier.verify(anyString(), anyString()))
+            .thenThrow(new AppAuthException(50000, 503, "实名认证额度不足或密钥无效，请联系管理员"));
+        service.submitWithMaterials(12L, request(), front, back);
+        verify(mapper).insertRealName(argThat(row -> "PENDING".equals(row.getStatus())));
+    }
+    @Test void inputErrorStillRejectedWhenVerifierAvailable() {
+        when(storage.validate(front)).thenReturn(new byte[]{1});
+        when(storage.validate(back)).thenReturn(new byte[]{2});
+        when(verifier.verify(anyString(), anyString()))
+            .thenThrow(new AppAuthException(40000, 400, "姓名或身份证号码有误，请核对后重新提交"));
+        assertThrows(AppAuthException.class, () -> service.submitWithMaterials(12L, request(), front, back));
+        verify(mapper, never()).insertRealName(any());
+    }
 }

@@ -43,6 +43,8 @@
         -->
         <result property="materialRef" column="material_ref"/>
         <result property="materialBackRef" column="material_back_ref"/>
+        <!-- 待审核明文姓名：只在详情查询选择该列，供人工审核比对；审核后由 clearPendingName 清空 -->
+        <result property="pendingRealName" column="pending_real_name"/>
     </resultMap>
 
     <!--
@@ -99,6 +101,7 @@
             rna.id_number_mask AS id_number_masked,
             rna.material_ref AS material_ref,
             rna.material_back_ref AS material_back_ref,
+            rna.pending_real_name AS pending_real_name,
             rna.reject_reason,
             au.nick_name AS reviewer_name,
             rna.create_time AS submitted_at,

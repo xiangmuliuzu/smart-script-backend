@@ -32,6 +32,13 @@ public class RealNameApplication
     private Date reviewedAt;
 
     /**
+     * 待审核明文姓名：仅 PENDING 期间由详情接口返回，供管理员人工审核比对；
+     * 审核决定后由 clearPendingName 清空。数据库列 pending_real_name。
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String pendingRealName;
+
+    /**
      * 材料短时授权引用；列表不返回，详情按权限返回。
      * NON_EMPTY：空集合时不出现在响应中，避免列表响应携带敏感引用字段名。
      */
@@ -159,6 +166,16 @@ public class RealNameApplication
     public void setReviewedAt(Date reviewedAt)
     {
         this.reviewedAt = reviewedAt;
+    }
+
+    public String getPendingRealName()
+    {
+        return pendingRealName;
+    }
+
+    public void setPendingRealName(String pendingRealName)
+    {
+        this.pendingRealName = pendingRealName;
     }
 
     public List<String> getMaterialRefs()

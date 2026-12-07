@@ -1,5 +1,7 @@
 package com.smartscript.platform.user.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,7 +20,8 @@ import com.smartscript.platform.user.util.AppMasks;
  * 状态机（与《A用户与认证开发规格》一致，与 A4 常量同集合）：
  *   NOT_SUBMITTED -> PENDING -> APPROVED
  *   PENDING -> REJECTED -> PENDING（驳回后重新提交）
- *   提交时先进行阿里云二要素核验，核验成功进入人工审核；通道未启用时拒绝提交。
+ *   提交时先进行阿里云二要素核验；核验不匹配直接驳回，核验成功进入人工审核；
+ *   核验通道不可用（停用/密钥失效/额度用尽/网络异常）时转人工审核，不阻断提交。
  *
  * 强制边界：
  *   - 审核中（PENDING）不可重复提交，已通过（APPROVED）不可由用户自行覆盖，两者返回 409。
@@ -29,6 +32,8 @@ import com.smartscript.platform.user.util.AppMasks;
 @Service
 public class AppRealNameService
 {
+    private static final Logger log = LoggerFactory.getLogger(AppRealNameService.class);
+
     /** 状态：未提交（无申请记录时的对外取值）。 */
     public static final String STATUS_NOT_SUBMITTED = "NOT_SUBMITTED";
     /** 状态：审核中。 */
@@ -112,9 +117,18 @@ public class AppRealNameService
         requireSubmittable(current);
 
         // 本地校验全部通过后才调用；网络异常中止申请，不伪造核验结果。
-        String rejectReason = verifier.verify(realName, idNumber);
-
-        if (rejectReason != null) throw new AppAuthException(AppUserErrorCodes.PARAM, 400, rejectReason);
+        try
+        {
+            String rejectReason = verifier.verify(realName, idNumber);
+            if (rejectReason != null) throw new AppAuthException(AppUserErrorCodes.PARAM, 400, rejectReason);
+        }
+        catch (AppAuthException e)
+        {
+            // 二要素通道不可用（停用/密钥失效/额度用尽/网络异常）时不阻断申请，转人工审核；
+            // 明确的不匹配或输入错误仍原样返回，不制造可绕过的通过路径。
+            if (e.getHttpStatus() != 503) throw e;
+            log.warn("real-name verification unavailable, fallback to manual review: {}", e.getMessage());
+        }
         UserRealNameAuth record = new UserRealNameAuth();
         record.setUserId(userId);
         // 申请记录只保存掩码；核验通过后另存合同所需的姓名快照。
