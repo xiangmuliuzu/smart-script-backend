@@ -291,6 +291,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		left join sys_work_chapter c on v.source_chapter_id = c.chapter_id
 		left join sys_work_video_version ver on ver.version_id = v.current_version_id
 		where v.work_id = #{workId} and v.is_deleted = 0
+			and (ver.note is null or ver.note <![CDATA[<>]]> '本地上传')
 		order by v.video_id desc
 	</select>
 
