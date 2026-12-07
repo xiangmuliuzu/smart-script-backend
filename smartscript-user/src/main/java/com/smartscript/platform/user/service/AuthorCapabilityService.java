@@ -137,11 +137,16 @@ public class AuthorCapabilityService
             safe.put(e.getKey(), e.getValue());
         }
         String requested = params.get("orderByColumn") == null ? null : String.valueOf(params.get("orderByColumn"));
+        // 管理员端列表未指定排序时默认按操作时间倒序。
+        if (requested == null)
+        {
+            requested = "updatedAt";
+        }
         String column = ORDER_WHITELIST.get(requested);
         if (column != null)
         {
             safe.put("orderByColumn", column);
-            safe.put("isAsc", "desc".equalsIgnoreCase(String.valueOf(params.get("isAsc"))) ? "DESC" : "ASC");
+            safe.put("isAsc", "asc".equalsIgnoreCase(String.valueOf(params.get("isAsc"))) ? "ASC" : "DESC");
         }
         return safe;
     }

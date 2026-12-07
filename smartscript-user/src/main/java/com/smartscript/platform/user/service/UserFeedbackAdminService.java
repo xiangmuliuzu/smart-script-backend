@@ -252,6 +252,11 @@ public class UserFeedbackAdminService
             safe.put(e.getKey(), e.getValue());
         }
         String requested = params.get("orderByColumn") == null ? null : String.valueOf(params.get("orderByColumn"));
+        // 管理员端列表未指定排序时默认按提交时间倒序。
+        if (requested == null)
+        {
+            requested = "submittedAt";
+        }
         String column = ORDER_WHITELIST.get(requested);
         if (column != null)
         {
