@@ -11,6 +11,9 @@
         <result property="workType"          column="work_type" />
         <result property="lengthType"        column="length_type" />
         <result property="price"             column="price" />
+        <result property="priceNonExclusive" column="price_non_exclusive" />
+        <result property="priceExclusive"    column="price_exclusive" />
+        <result property="priceAdaptation"   column="price_adaptation" />
         <result property="tradeType"         column="trade_type" />
         <result property="tradeEnabled"      column="trade_enabled" />
         <result property="negotiableMin"     column="negotiable_min" />

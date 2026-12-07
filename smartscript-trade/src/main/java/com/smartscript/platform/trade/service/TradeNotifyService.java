@@ -120,6 +120,22 @@ public class TradeNotifyService
                 "ORDER", str(orderId), one(counterpartUserId), "BOTH");
     }
 
+    /** 买方按标价直购成单 → 通知作者（卖方）：有版权走合同签署，无版权待买方付款。 */
+    public void notifyDirectOrderCreated(Long orderId, String orderNo, String workTitle, BigDecimal amount,
+            String buyerName, Long sellerUserId, boolean copyrighted)
+    {
+        StringBuilder content = new StringBuilder("您的作品收到一笔按标价直接购买的订单。\n");
+        line(content, "作品", titleOf(workTitle));
+        line(content, "订单编号", orderNo);
+        line(content, "成交金额", amountText(amount));
+        line(content, "买家", nameOf(buyerName));
+        content.append(copyrighted
+                ? "该作品已确权，请前往「合同」完成双方签署，签署完成后进入付款流程。"
+                : "该作品未确权，本次交易免签合同，买方付款后即进入交割。");
+        push("TRD-DIR-CRT-" + orderId, "作品收到直购订单", content.toString(),
+                "ORDER", str(orderId), one(sellerUserId), "SELLER");
+    }
+
     /**
      * 一方签署合同 → 通知另一方及时完成签署。
      * <p>跳转键用订单主键而非合同主键：各端「去签署」入口都以订单定位合同，

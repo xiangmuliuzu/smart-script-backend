@@ -43,7 +43,7 @@ class AppUserWorkListOrderTest
         reviewRecordMapper = mock(SysWorkReviewRecordMapper.class);
         service = new AppUserWorkServiceImpl(workMapper, mock(SysWorkChapterMapper.class),
                 reviewRecordMapper, mock(SysTagMapper.class), mock(AppAiWriteRecordMapper.class),
-                mock(AiReviewService.class), mock(RiskCheckService.class));
+                mock(AiReviewService.class), mock(RiskCheckService.class), null);
         when(reviewRecordMapper.selectByWorkIds(anyList())).thenReturn(List.of());
     }
 

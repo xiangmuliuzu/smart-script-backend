@@ -12,6 +12,7 @@ import com.smartscript.platform.user.security.AppIdentityContext;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -124,6 +125,38 @@ public class AppTradeOrderController
             if (value != null && !value.isBlank()) filters.put(key, value.trim());
         }
         return AppApiResponse.ok(orderService.listBuyerPurchases(currentUserId(), filters, pageNum, pageSize));
+    }
+
+    /**
+     * 按标价直接购买（直购单）。不经询盘/报价，金额由服务端取：已确权作品按所选授权档标价；
+     * 无版权作品单一标价直售（licenseType 可缺省，服务端忽略）。
+     *
+     * @param body {workId: Long, licenseType?: non_exclusive|exclusive|adaptation}
+     *             金额字段一律忽略，不信任客户端。
+     */
+    @PostMapping("/direct")
+    public AppApiResponse<Map<String, Object>> directPurchase(@RequestBody Map<String, Object> body)
+    {
+        Long currentUserId = currentUserId();
+        Long workId = body.get("workId") instanceof Number n ? n.longValue() : null;
+        String licenseType = body.get("licenseType") == null ? null : String.valueOf(body.get("licenseType"));
+        try
+        {
+            SysOrder order = orderService.createDirectOrder(workId, licenseType, currentUserId);
+            Map<String, Object> data = new HashMap<>();
+            data.put("orderId", order.getOrderId());
+            data.put("orderNo", order.getOrderNo());
+            data.put("status", order.getStatus());
+            data.put("licenseType", order.getLicenseType());
+            data.put("workId", order.getWorkId());
+            data.put("amount", order.getTotalAmount() != null
+                    ? order.getTotalAmount().multiply(new BigDecimal("100")).longValue() : null);
+            return AppApiResponse.ok(data);
+        }
+        catch (IllegalArgumentException | IllegalStateException e)
+        {
+            return AppApiResponse.fail(400, e.getMessage());
+        }
     }
 
     /**

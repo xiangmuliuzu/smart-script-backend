@@ -156,6 +156,17 @@ public class AppUserWorkController
      * 依据：接口文档 2.3.3 修改剧本信息，入参含 tagIds（Array&lt;Int&gt;，全量覆盖，最多 8 个）；
      * 标签墙体系下作品不再设置分类。
      */
+    /**
+     * 交易类型选项（字典 trade_license_type，管理端可增删改，创作者端只读）。
+     *
+     * @return data = [{value, label}, ...]，按字典排序
+     */
+    @GetMapping("/trade-types")
+    public AppApiResponse<List<Map<String, Object>>> tradeTypes()
+    {
+        return AppApiResponse.ok(userWorkService.listTradeTypes());
+    }
+
     @PutMapping("/{workId}")
     public AppApiResponse<Void> update(@PathVariable Long workId, @RequestBody Map<String, Object> body)
     {

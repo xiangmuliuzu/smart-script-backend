@@ -35,6 +35,8 @@ import com.smartscript.platform.content.mapper.SysWorkReviewRecordMapper;
 import com.smartscript.platform.content.mapper.SysWorkStoryboardMapper;
 import com.smartscript.platform.content.mapper.SysWorkVideoMapper;
 import com.smartscript.platform.content.mapper.SysWorkVideoVersionMapper;
+import com.smartscript.platform.content.mapper.SysWorkCharacterMapper;
+import com.smartscript.platform.content.domain.SysWorkCharacter;
 import com.smartscript.platform.content.service.IAppWorkVideoService;
 import com.smartscript.platform.content.service.IVisualModelService;
 import com.smartscript.platform.content.service.VideoAssetStorage;
@@ -65,6 +67,7 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
     private final VideoGenerationClient generationClient;
     private final IVisualModelService visualModelService;
     private final VideoAssetStorage videoAssetStorage;
+    private final SysWorkCharacterMapper characterMapper;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public AppWorkVideoServiceImpl(SysWorkVideoMapper videoMapper,
@@ -75,7 +78,8 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
             SysWorkReviewRecordMapper reviewRecordMapper,
             VideoGenerationClient generationClient,
             IVisualModelService visualModelService,
-            VideoAssetStorage videoAssetStorage)
+            VideoAssetStorage videoAssetStorage,
+            SysWorkCharacterMapper characterMapper)
     {
         this.videoMapper = videoMapper;
         this.versionMapper = versionMapper;
@@ -86,6 +90,7 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         this.generationClient = generationClient;
         this.visualModelService = visualModelService;
         this.videoAssetStorage = videoAssetStorage;
+        this.characterMapper = characterMapper;
     }
 
     @Override
@@ -169,14 +174,17 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         video.setIsDeleted(0);
         videoMapper.insertVideo(video);
 
-        SysWorkVideoVersion version = writeVersion(video, ownerId, storyboard, "按分镜生成", chosenModel);
+        // 用户自定义提示词与选用的人物资产随视频保存，提交生成时拼进 prompt。
+        String customPrompt = form.getPrompt() == null ? "" : form.getPrompt().trim();
+        String castLine = characterLine(storyboard.getWorkId(), form.getCharacterIds());
+        SysWorkVideoVersion version = writeVersion(video, ownerId, storyboard, "按分镜生成", chosenModel, customPrompt, castLine);
         SysWorkVideo patch = new SysWorkVideo();
         patch.setVideoId(video.getVideoId());
         patch.setCurrentVersionId(version.getVersionId());
         videoMapper.updateVideo(patch);
         video.setCurrentVersionId(version.getVersionId());
 
-        submitGeneration(video, storyboard, chosenModel);
+        submitGeneration(video, storyboard, chosenModel, customPrompt, castLine);
         return buildDetail(video);
     }
 
@@ -261,7 +269,7 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
             throw new IllegalStateException("视频上传失败，请稍后重试", e);
         }
 
-        SysWorkVideoVersion version = writeVersion(video, ownerId, storyboard, "本地上传", null);
+        SysWorkVideoVersion version = writeVersion(video, ownerId, storyboard, "本地上传", null, null, null);
         SysWorkVideo patch = new SysWorkVideo();
         patch.setVideoId(video.getVideoId());
         patch.setVideoUrl(videoUrl);
@@ -370,7 +378,7 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         // 同步沿用视觉模型目录的默认视频模型。
         VisualModel chosenModel = visualModelService.resolveVideoModel(null);
         video.setDurationSeconds(resolveDurationSeconds(chosenModel, storyboard.getContent()));
-        SysWorkVideoVersion version = writeVersion(video, ownerId, storyboard, "分镜同步", chosenModel);
+        SysWorkVideoVersion version = writeVersion(video, ownerId, storyboard, "分镜同步", chosenModel, null, null);
         SysWorkVideo patch = new SysWorkVideo();
         patch.setVideoId(videoId);
         patch.setDurationSeconds(video.getDurationSeconds());
@@ -385,7 +393,7 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         video.setVideoUrl("");
         video.setGenerationStatus("submitting");
 
-        submitGeneration(video, storyboard, chosenModel);
+        submitGeneration(video, storyboard, chosenModel, null, null);
         return getVideoDetail(ownerId, videoId);
     }
 
@@ -486,13 +494,14 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
     }
 
     /** 提交视频生成；失败只标记状态，不丢用户刚创建的记录。 */
-    private void submitGeneration(SysWorkVideo video, SysWorkStoryboard storyboard, VisualModel model)
+    private void submitGeneration(SysWorkVideo video, SysWorkStoryboard storyboard, VisualModel model,
+            String customPrompt, String castLine)
     {
         SysWorkVideo patch = new SysWorkVideo();
         patch.setVideoId(video.getVideoId());
         try
         {
-            String prompt = buildPrompt(storyboard);
+            String prompt = buildPrompt(storyboard, customPrompt, castLine);
             String taskId = model == null
                     ? generationClient.submit(prompt)
                     : generationClient.submit(prompt, model.getModelKey(), model.getDefaultSize(),
@@ -515,19 +524,65 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         videoMapper.updateVideo(patch);
     }
 
-    private String buildPrompt(SysWorkStoryboard storyboard)
+    /**
+     * 生成提示词：用户自定义内容优先，其次是选用人物与分镜原文。
+     * 分镜原文始终附在最后，保证视频与这一镜的画面一致。
+     */
+    private String buildPrompt(SysWorkStoryboard storyboard, String customPrompt, String castLine)
     {
         String content = storyboard.getContent() == null ? "" : storyboard.getContent();
-        String text = content.replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ").trim();
+        String text = content.replaceAll("<[^>]+>", " ").replaceAll("\s+", " ").trim();
         if (text.length() > MAX_PROMPT_CHARS)
         {
             text = text.substring(0, MAX_PROMPT_CHARS);
         }
         String chapter = storyboard.getChapterTitle() == null ? "" : storyboard.getChapterTitle();
-        return "根据以下分镜生成一段连贯的电影感短剧视频，保持人物、场景与色调一致。"
-                + (chapter.isBlank() ? "" : "章节：" + chapter + "。")
-                + "分镜内容：" + text;
+        String user = customPrompt == null ? "" : customPrompt.trim();
+        StringBuilder sb = new StringBuilder();
+        sb.append(user.isEmpty() ? "根据以下分镜生成一段连贯的电影感短剧视频，保持人物、场景与色调一致。"
+                : truncate(user, MAX_PROMPT_CHARS));
+        if (chapter != null && !chapter.isBlank())
+        {
+            sb.append("章节：").append(chapter).append("。");
+        }
+        if (castLine != null && !castLine.isBlank())
+        {
+            sb.append(castLine);
+        }
+        sb.append("分镜内容：").append(text);
+        return truncate(sb.toString(), MAX_PROMPT_CHARS + 400);
     }
+
+    /** 选取人物资产：按作品校验后拼成「出镜人物：A（主角）、B」一行；无选择返回空串。 */
+    private String characterLine(Long workId, List<Long> characterIds)
+    {
+        if (characterIds == null || characterIds.isEmpty() || workId == null)
+        {
+            return "";
+        }
+        List<String> names = new ArrayList<>();
+        for (Long characterId : characterIds)
+        {
+            if (characterId == null)
+            {
+                continue;
+            }
+            SysWorkCharacter character = characterMapper.selectActiveById(workId, characterId);
+            if (character == null)
+            {
+                continue;
+            }
+            String name = character.getName() == null ? "" : character.getName().trim();
+            if (name.isEmpty())
+            {
+                continue;
+            }
+            names.add(character.getRoleType() == null || character.getRoleType().isBlank()
+                    ? name : name + "（" + character.getRoleType() + "）");
+        }
+        return names.isEmpty() ? "" : "出镜人物：" + String.join("、", names) + "。";
+    }
+
 
     private SysWorkVideo requireOwnVideo(Long ownerId, Long videoId)
     {
@@ -578,7 +633,7 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
     }
 
     private SysWorkVideoVersion writeVersion(SysWorkVideo video, Long creatorId, SysWorkStoryboard storyboard,
-            String note, VisualModel model)
+            String note, VisualModel model, String customPrompt, String castLine)
     {
         Map<String, Object> manifest = new LinkedHashMap<>();
         if (storyboard != null)
@@ -600,7 +655,23 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
                 }
             }
         }
+        if (customPrompt != null && !customPrompt.isBlank())
+        {
+            manifest.put("customPrompt", customPrompt.trim());
+        }
+        if (castLine != null && !castLine.isBlank())
+        {
+            manifest.put("cast", castLine);
+        }
         manifest.put("durationSeconds", video.getDurationSeconds());
+        if (customPrompt != null && !customPrompt.isBlank())
+        {
+            manifest.put("customPrompt", customPrompt.trim());
+        }
+        if (castLine != null && !castLine.isBlank())
+        {
+            manifest.put("cast", castLine);
+        }
         if (model != null)
         {
             manifest.put("modelKey", model.getModelKey());

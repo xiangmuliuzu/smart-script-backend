@@ -1506,6 +1506,7 @@ public class AiWriteServiceImpl implements IAiWriteService
         String model = resolveStoryboardModel(request.getModel(), channel);
         AiCallResult r = aiServiceClient.storyboard(request.getScript(), request.getStyle(),
                 resolveSkillContent(request.getSkillId()), request.getChapterTitle(),
+                request.getStylePrompt(),
                 channel == null ? null : channel.getBaseUrl(),
                 channel == null ? null : channel.getApiKey(),
                 model);
@@ -1533,7 +1534,8 @@ public class AiWriteServiceImpl implements IAiWriteService
         AiChannel channel = resolveChannel(request.getModel());
         String model = resolveStoryboardModel(request.getModel(), channel);
         AiCallResult r = aiServiceClient.storyboardStream(request.getScript(), request.getStyle(),
-                resolveSkillContent(request.getSkillId()), request.getChapterTitle(), onDelta,
+                resolveSkillContent(request.getSkillId()), request.getChapterTitle(),
+                request.getStylePrompt(), onDelta,
                 channel == null ? null : channel.getBaseUrl(),
                 channel == null ? null : channel.getApiKey(),
                 model);
@@ -1555,6 +1557,7 @@ public class AiWriteServiceImpl implements IAiWriteService
     {
         return "scriptLen=" + (request.getScript() == null ? 0 : request.getScript().length())
                 + ";style=" + safe(request.getStyle())
+                + ";stylePromptLen=" + (request.getStylePrompt() == null ? 0 : request.getStylePrompt().length())
                 + ";skillId=" + (request.getSkillId() == null ? "" : request.getSkillId())
                 + ";chapter=" + safe(request.getChapterTitle());
     }

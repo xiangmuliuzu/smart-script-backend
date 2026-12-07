@@ -71,6 +71,8 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
     private final AppAiWriteRecordMapper aiRecords;
     private final AiReviewService aiReviewService;
     private final com.smartscript.platform.review.service.RiskCheckService riskCheckService;
+    /** 交易类型等字典项直接查 sys_dict_data（只读，避免跨模块依赖） */
+    private final org.springframework.jdbc.core.JdbcTemplate dictJdbc;
 
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AppUserWorkServiceImpl.class);
 
@@ -90,7 +92,8 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
             SysTagMapper tagMapper,
             AppAiWriteRecordMapper aiRecords,
             AiReviewService aiReviewService,
-            com.smartscript.platform.review.service.RiskCheckService riskCheckService)
+            com.smartscript.platform.review.service.RiskCheckService riskCheckService,
+            @Autowired(required = false) org.springframework.jdbc.core.JdbcTemplate dictJdbc)
     {
         this.workMapper = workMapper;
         this.chapterMapper = chapterMapper;
@@ -99,6 +102,7 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
         this.aiRecords = aiRecords;
         this.aiReviewService = aiReviewService;
         this.riskCheckService = riskCheckService;
+        this.dictJdbc = dictJdbc;
     }
 
     @Override
@@ -170,6 +174,60 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
         return requireOwnChapter(workId, chapterId);
     }
 
+    /**
+     * 启用的交易类型字典项（字典 trade_license_type），供作品设置下拉使用。
+     * 字典表不可用时回落到旧的三档，保证设置页永远有可选项。
+     */
+    public List<Map<String, Object>> listTradeTypes()
+    {
+        if (dictJdbc != null)
+        {
+            try
+            {
+                List<Map<String, Object>> rows = dictJdbc.queryForList(
+                        "SELECT d.dict_value AS value, d.dict_label AS label FROM sys_dict_data d "
+                                + "WHERE d.dict_type = 'trade_license_type' AND d.status = '0' "
+                                + "ORDER BY d.dict_sort, d.dict_code");
+                if (!rows.isEmpty())
+                {
+                    return rows;
+                }
+            }
+            catch (Exception e)
+            {
+                log.warn("读取交易类型字典失败：{}", e.getMessage());
+            }
+        }
+        return List.of(
+                Map.of("value", "exclusive", "label", "独家"),
+                Map.of("value", "non_exclusive", "label", "非独家"),
+                Map.of("value", "adaptation", "label", "改编"));
+    }
+
+    /** 交易类型是否在启用的字典项里（sys_dict_data.dict_type=trade_license_type）。 */
+    private boolean tradeTypeEnabled(String value)
+    {
+        if (dictJdbc == null)
+        {
+            // 测试上下文等场景没有数据源：维持旧的三档语义。
+            return List.of("exclusive", "non_exclusive", "adaptation").contains(value);
+        }
+        try
+        {
+            Integer count = dictJdbc.queryForObject(
+                    "SELECT COUNT(*) FROM sys_dict_data WHERE dict_type = 'trade_license_type' "
+                            + "AND dict_value = ? AND status = '0'",
+                    Integer.class, value);
+            return count != null && count > 0;
+        }
+        catch (Exception e)
+        {
+            // 字典表不可用时不放行，避免把任意字符串写进作品。
+            log.warn("校验交易类型失败 value={}：{}", value, e.getMessage());
+            return false;
+        }
+    }
+
     @Override
     @Transactional
     public void updateWorkBase(Long userId, Long workId, String title, String summary, String cover,
@@ -186,7 +244,8 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
         {
             throw new IllegalArgumentException("定价须为 0 到 9999999999.99，最多两位小数");
         }
-        if (tradeType != null && !List.of("exclusive", "non_exclusive", "adaptation").contains(tradeType))
+        // 交易类型改为字典驱动（trade_license_type），不再写死三档；停用/不存在的值一律拒绝。
+        if (tradeType != null && !tradeType.isBlank() && !tradeTypeEnabled(tradeType))
         {
             throw new IllegalArgumentException("请选择有效的合作方式");
         }
@@ -222,27 +281,40 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
     public void updateWorkPricing(Long userId, Long workId, BigDecimal priceNonExclusive,
             BigDecimal priceExclusive, BigDecimal priceAdaptation)
     {
-        requireOwnWork(userId, workId);
+        SysWork work = requireOwnWork(userId, workId);
         requireEditable(workId, userId);
-        if (priceNonExclusive == null || priceExclusive == null || priceAdaptation == null)
+        // 多合作方式定价仅确权作品可用；未确权作品走单一价格直接售卖（updateWorkBase 的 price 字段）
+        if (!"registered".equals(work.getCopyrightRegistrationStatus()))
         {
-            throw new IllegalArgumentException("请填写非独家、独家、改编三种授权方式的价格");
+            throw new IllegalArgumentException("该作品尚未完成版权登记发证，只能设置单一价格");
         }
+        // 交易类型字典化后，定价档位不再固定三档：只校验并保存调用方实际下发的档位，
+        // 未下发的档位保持原值（mapper 按非空字段更新）。
+        List<BigDecimal> prices = new java.util.ArrayList<>();
         for (BigDecimal value : List.of(priceNonExclusive, priceExclusive, priceAdaptation))
         {
+            if (value == null)
+            {
+                continue;
+            }
             if (value.signum() < 0 || value.scale() > 2
                     || value.compareTo(new BigDecimal("9999999999.99")) > 0)
             {
                 throw new IllegalArgumentException("授权价格须为 0 到 9999999999.99，最多两位小数");
             }
+            prices.add(value);
+        }
+        if (prices.isEmpty())
+        {
+            throw new IllegalArgumentException("请至少填写一种授权方式的价格");
         }
         SysWork update = new SysWork();
         update.setWorkId(workId);
         update.setPriceNonExclusive(priceNonExclusive);
         update.setPriceExclusive(priceExclusive);
         update.setPriceAdaptation(priceAdaptation);
-        // 兼容列表/榜单/旧详情：主价格始终取三档最低价
-        update.setPrice(priceNonExclusive.min(priceExclusive).min(priceAdaptation));
+        // 兼容列表/榜单/旧详情：主价格取本次下发档位的最低价；未下发时保留库内原值。
+        update.setPrice(prices.size() == 3 ? priceNonExclusive.min(priceExclusive).min(priceAdaptation) : prices.stream().min(BigDecimal::compareTo).orElse(null));
         update.setUpdateBy(String.valueOf(userId));
         update.setUpdateTime(new Date());
         workMapper.updateWorkBaseInfo(update);
