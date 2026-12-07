@@ -78,10 +78,10 @@ class AiStoryboardSkillTest
         setField(service, "aiModel", "deepseek-flash");
         setField(service, "aiProvider", "deepseek");
         when(identityProvider.currentUserId()).thenReturn(USER_ID);
-        // checkPoints：余额 5 积分（够 1 积分门槛）
-        when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), eq(USER_ID))).thenReturn(5);
-        // 扣积分：UPDATE（3参）成功 + 写积分流水（5参）成功
-        when(jdbcTemplate.update(anyString(), any(), any(), any())).thenReturn(1);
+        // checkPoints：余额 100 积分（够 1 积分门槛，也够流式预留）
+        when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), eq(USER_ID))).thenReturn(100);
+        // 扣积分 / 流式预留：UPDATE（4参）成功 + 写积分流水（5参）成功
+        when(jdbcTemplate.update(anyString(), any(), any(), any(), any())).thenReturn(1);
         when(jdbcTemplate.update(anyString(), any(), any(), any(), any(), any())).thenReturn(1);
     }
 
@@ -93,7 +93,7 @@ class AiStoryboardSkillTest
         String skillContent = "你是悬疑烧脑导演，要求每镜埋一个线索。";
         when(aiSkillService.resolveSkillContent(1L)).thenReturn(skillContent);
         when(aiServiceClient.storyboard(eq(script), eq("电影感"), eq(skillContent), nullable(String.class),
-                nullable(String.class), nullable(String.class), nullable(String.class)))
+                nullable(String.class), nullable(String.class), nullable(String.class), nullable(String.class)))
                 .thenReturn(new AiCallResult("【第一场】便利店 夜\n镜1 全景...", 800, "deepseek-flash"));
 
         AppAiStoryboardRequest request = new AppAiStoryboardRequest();
@@ -122,7 +122,7 @@ class AiStoryboardSkillTest
         assertEquals(USER_ID, row.getUserId());
         assertTrue(row.getInputPrompt().contains(script));
         // 积分：UPDATE 扣减 + INSERT 流水各一次
-        verify(jdbcTemplate, times(1)).update(anyString(), any(), any(), any());
+        verify(jdbcTemplate, times(1)).update(anyString(), any(), any(), any(), any());
         verify(jdbcTemplate, times(1)).update(anyString(), any(), any(), any(), any(), any());
     }
 
@@ -132,7 +132,8 @@ class AiStoryboardSkillTest
     {
         String script = "第二幕：两人在桥上重逢。";
         when(aiServiceClient.storyboard(eq(script), nullable(String.class), nullable(String.class),
-                nullable(String.class), nullable(String.class), nullable(String.class), nullable(String.class)))
+                nullable(String.class), nullable(String.class), nullable(String.class), nullable(String.class),
+                nullable(String.class)))
                 .thenReturn(new AiCallResult("【第二场】桥上 日\n镜1 中景...", 300, "deepseek-flash"));
 
         AppAiStoryboardRequest request = new AppAiStoryboardRequest();
@@ -141,7 +142,8 @@ class AiStoryboardSkillTest
         AppAiStoryboardResult result = service.storyboard(request);
         assertNotNull(result.getContent());
         verify(aiServiceClient).storyboard(eq(script), nullable(String.class), nullable(String.class),
-                nullable(String.class), nullable(String.class), nullable(String.class), nullable(String.class));
+                nullable(String.class), nullable(String.class), nullable(String.class), nullable(String.class),
+                nullable(String.class));
         // 无 skillId 时不做 skill 解析
         verify(aiSkillService, never()).resolveSkillContent(any(Long.class));
     }
@@ -158,7 +160,8 @@ class AiStoryboardSkillTest
         channel.setModels("deepseek-chat,deepseek-reasoner,deepseek-flash");
         when(aiChannelService.resolveChannelByModel("deepseek-reasoner")).thenReturn(channel);
         when(aiServiceClient.storyboard(eq(script), nullable(String.class), nullable(String.class),
-                nullable(String.class), eq("https://api.deepseek.com"), eq("sk-test"), eq("deepseek-chat")))
+                nullable(String.class), nullable(String.class), eq("https://api.deepseek.com"), eq("sk-test"),
+                eq("deepseek-chat")))
                 .thenReturn(new AiCallResult("【第一场】车站 夜\n镜1 全景...", 900, "deepseek-chat"));
 
         AppAiStoryboardRequest request = new AppAiStoryboardRequest();
@@ -169,7 +172,8 @@ class AiStoryboardSkillTest
 
         assertTrue(result.getContent().contains("镜1"));
         verify(aiServiceClient).storyboard(eq(script), nullable(String.class), nullable(String.class),
-                nullable(String.class), eq("https://api.deepseek.com"), eq("sk-test"), eq("deepseek-chat"));
+                nullable(String.class), nullable(String.class), eq("https://api.deepseek.com"), eq("sk-test"),
+                eq("deepseek-chat"));
     }
 
     @Test
@@ -184,7 +188,8 @@ class AiStoryboardSkillTest
         channel.setModels("deepseek-chat,deepseek-flash");
         when(aiChannelService.resolveDefaultChannel()).thenReturn(channel);
         when(aiServiceClient.storyboard(eq(script), nullable(String.class), nullable(String.class),
-                nullable(String.class), eq("https://api.deepseek.com"), eq("sk-test"), eq("deepseek-chat")))
+                nullable(String.class), nullable(String.class), eq("https://api.deepseek.com"), eq("sk-test"),
+                eq("deepseek-chat")))
                 .thenReturn(new AiCallResult("【第二场】雨中 夜\n镜1 特写...", 700, "deepseek-chat"));
 
         AppAiStoryboardRequest request = new AppAiStoryboardRequest();
@@ -194,7 +199,8 @@ class AiStoryboardSkillTest
 
         assertTrue(result.getContent().contains("镜1"));
         verify(aiServiceClient).storyboard(eq(script), nullable(String.class), nullable(String.class),
-                nullable(String.class), eq("https://api.deepseek.com"), eq("sk-test"), eq("deepseek-chat"));
+                nullable(String.class), nullable(String.class), eq("https://api.deepseek.com"), eq("sk-test"),
+                eq("deepseek-chat"));
     }
 
     @Test
@@ -222,7 +228,7 @@ class AiStoryboardSkillTest
         String skillContent = "你是甜宠爆款导演，要求每镜突出心动细节。";
         when(aiSkillService.resolveSkillContent(2L)).thenReturn(skillContent);
         when(aiServiceClient.storyboardStream(eq(script), nullable(String.class), eq(skillContent),
-                nullable(String.class), any(),
+                nullable(String.class), nullable(String.class), org.mockito.ArgumentMatchers.<Consumer<String>>any(),
                 nullable(String.class), nullable(String.class), nullable(String.class)))
                 .thenReturn(new AiCallResult("【第四场】车站 黄昏\n镜1 特写...", 500, "deepseek-flash"));
 
@@ -236,7 +242,7 @@ class AiStoryboardSkillTest
         assertTrue(result.getContent().contains("镜1"));
         assertEquals(500, result.getQuotaUsed());
         verify(aiServiceClient).storyboardStream(eq(script), nullable(String.class), eq(skillContent),
-                nullable(String.class), any(),
+                nullable(String.class), nullable(String.class), org.mockito.ArgumentMatchers.<Consumer<String>>any(),
                 nullable(String.class), nullable(String.class), nullable(String.class));
         verify(aiRequestMapper, times(1)).insertAiRequest(
                 any(String.class), eq(USER_ID), nullable(Long.class),
@@ -254,7 +260,8 @@ class AiStoryboardSkillTest
     {
         String script = "夜，赵管事值房。薄册塞进怀里。";
         when(aiServiceClient.storyboard(eq(script), nullable(String.class), nullable(String.class),
-                eq("第3集：夜探账房"), nullable(String.class), nullable(String.class), nullable(String.class)))
+                eq("第3集：夜探账房"), nullable(String.class), nullable(String.class), nullable(String.class),
+                nullable(String.class)))
                 .thenReturn(new AiCallResult(
                         "# 分镜脚本 · 第一集《偷账》\n\n**画幅：16:9 横屏**｜集数：本集为第1集\n\n## 第1集 · 柴场\n\n镜1…",
                         600, "deepseek-chat"));
@@ -277,7 +284,8 @@ class AiStoryboardSkillTest
     {
         String script = "夜，赵管事值房。薄册塞进怀里。";
         when(aiServiceClient.storyboard(eq(script), nullable(String.class), nullable(String.class),
-                eq("第3集：夜探账房"), nullable(String.class), nullable(String.class), nullable(String.class)))
+                eq("第3集：夜探账房"), nullable(String.class), nullable(String.class), nullable(String.class),
+                nullable(String.class)))
                 .thenReturn(new AiCallResult(
                         "场次一：内景·赵管事值房·夜\n镜号：1\n景别：特写\n画面内容：指尖抠着砖缝。",
                         300, "deepseek-chat"));

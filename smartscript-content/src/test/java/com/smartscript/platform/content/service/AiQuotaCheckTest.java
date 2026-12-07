@@ -101,7 +101,7 @@ class AiQuotaCheckTest
     void write_quotaEnough_ok() throws Exception
     {
         when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), eq(USER_ID))).thenReturn(100);
-        when(jdbcTemplate.update(anyString(), any(), any(), any())).thenReturn(1);
+        when(jdbcTemplate.update(anyString(), any(), any(), any(), any())).thenReturn(1);
         when(jdbcTemplate.update(anyString(), any(), any(), any(), any(), any())).thenReturn(1);
         when(aiServiceClient.write(anyString(), org.mockito.ArgumentMatchers.nullable(String.class),
                 org.mockito.ArgumentMatchers.nullable(String.class)))
@@ -124,7 +124,7 @@ class AiQuotaCheckTest
     {
         // checkPoints 只校验 >=1，因此余额 1 能通过；但本次生成实际需要 10 积分，扣减 UPDATE 命中 0 行。
         when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), eq(USER_ID))).thenReturn(1);
-        when(jdbcTemplate.update(anyString(), any(), any(), any())).thenReturn(0);
+        when(jdbcTemplate.update(anyString(), any(), any(), any(), any())).thenReturn(0);
         when(aiServiceClient.write(anyString(), org.mockito.ArgumentMatchers.nullable(String.class),
                 org.mockito.ArgumentMatchers.nullable(String.class)))
                 .thenReturn(new AiCallResult("生成的内容", 9999, "deepseek-flash"));
@@ -144,7 +144,7 @@ class AiQuotaCheckTest
         // 积分余额查询（checkPoints 与扣减后的 after 查询均返回 100）
         when(jdbcTemplate.queryForObject(anyString(), eq(Integer.class), eq(USER_ID))).thenReturn(100);
         // UPDATE（扣减，3个参数）与 INSERT（流水，5个参数）均成功
-        when(jdbcTemplate.update(anyString(), any(), any(), any())).thenReturn(1);
+        when(jdbcTemplate.update(anyString(), any(), any(), any(), any())).thenReturn(1);
         when(jdbcTemplate.update(anyString(), any(), any(), any(), any(), any())).thenReturn(1);
         when(aiServiceClient.write(anyString(), org.mockito.ArgumentMatchers.nullable(String.class),
                 org.mockito.ArgumentMatchers.nullable(String.class)))
@@ -155,11 +155,11 @@ class AiQuotaCheckTest
         AppAiWriteResult result = service.write(request);
         assertEquals("生成的内容", result.getContent());
 
-        // 两次 jdbcTemplate.update：一次 UPDATE 扣积分（args=3），一次 INSERT 积分流水（args=5）
+        // 两次 jdbcTemplate.update：一次 UPDATE 扣积分（积分/累计消耗/用户/条件，args=4），一次 INSERT 积分流水（args=5）
         org.mockito.ArgumentCaptor<Object[]> captor = org.mockito.ArgumentCaptor.forClass(Object[].class);
         verify(jdbcTemplate, org.mockito.Mockito.times(2)).update(anyString(), (Object[]) captor.capture());
         java.util.List<Object[]> allArgs = captor.getAllValues();
-        long updateCount = allArgs.stream().filter(a -> a.length == 3).count();
+        long updateCount = allArgs.stream().filter(a -> a.length == 4).count();
         long insertCount = allArgs.stream().filter(a -> a.length == 5).count();
         assertEquals(1, updateCount, "应执行1次扣减UPDATE");
         assertEquals(1, insertCount, "应写入1条积分流水");

@@ -36,7 +36,7 @@ class AiContentRiskTest
         ReflectionTestUtils.setField(service, "riskCheckService", risk);
         ReflectionTestUtils.setField(service, "aiServiceClient", ai);
         when(identity.currentUserId()).thenReturn(7L);
-        when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(7L))).thenReturn(1);
+        when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(7L))).thenReturn(100);
         doThrow(new IllegalArgumentException("blocked")).when(risk).checkContentOrThrow(7L, "故事内容");
         AppAiWriteRequest write = new AppAiWriteRequest(); write.setPrompt("故事内容");
         AppAiPolishRequest polish = new AppAiPolishRequest(); polish.setContent("故事内容");

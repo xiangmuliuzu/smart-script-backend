@@ -50,7 +50,8 @@ class AiContinuationIsolationTest
         ReflectionTestUtils.setField(service, "aiModel", "test-model");
         when(identity.currentUserId()).thenReturn(101L);
         when(jdbc.queryForObject(anyString(), eq(Integer.class), any(Long.class))).thenReturn(100);
-        when(jdbc.update(anyString(), any(), any(), any())).thenReturn(1);
+        // 流式先扣后结 / 非流式扣费都是 4 个占位参数（积分、累计消耗、用户、条件）
+        when(jdbc.update(anyString(), any(), any(), any(), any())).thenReturn(1);
         when(jdbc.update(anyString(), any(), any(), any(), any(), any())).thenReturn(1);
         when(client.write(anyString(), nullable(String.class), nullable(String.class)))
                 .thenReturn(new AiCallResult("synthetic story", 100, "test-model"));

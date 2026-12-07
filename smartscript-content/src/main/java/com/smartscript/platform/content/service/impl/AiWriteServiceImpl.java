@@ -118,6 +118,17 @@ public class AiWriteServiceImpl implements IAiWriteService
     /** 每次 AI 调用最低扣 1 积分（防止 0 积分调用） */
     private static final int MIN_POINTS_COST = 1;
 
+    /**
+     * 发起 AI 创作的最低余额门槛（积分）。
+     * 口径：P06 生产库实测一集连续剧（正文+验收+摘要+资料四次调用）平均消耗 45.7 积分
+     * （job 49：20 集 / 915 积分），向上取整为 46；余额低于这个数就不允许再调用，
+     * 避免「扣到一半失败」把用户卡在半集上。可在 sys_config 用 ai.points.min.balance 覆盖。
+     */
+    private static final int DEFAULT_MIN_POINTS_BALANCE = 46;
+
+    /** 未配置 ai.gen.max_tokens.[能力] 时的预留上限兜底（token） */
+    private static final int DEFAULT_MAX_TOKENS = 8192;
+
     /** 标题长度上限（sys_ai_write_record.title 为 varchar(100)，按业务约定收紧到 50） */
     private static final int TITLE_MAX_LENGTH = 50;
 
@@ -278,40 +289,61 @@ public class AiWriteServiceImpl implements IAiWriteService
     public AppAiWriteResult writeStream(AppAiWriteRequest request, java.util.function.Consumer<String> onDelta)
     {
         requireContinuationContext(request.getPrompt());
-        checkContent(identityProvider.currentUserId(), request.getPrompt());
-        checkPoints(identityProvider.currentUserId());
+        Long userId = identityProvider.currentUserId();
+        checkContent(userId, request.getPrompt());
+        // 流式「先扣后结」：按本次上限估算预留积分，余额不够直接抛错，不允许把内容白送出去
+        int reserved = reservePoints(userId, "write", request.getPrompt());
         AiChannel channel = resolveChannel(request.getModel());
-        AiCallResult r = (channel == null)
-                ? aiServiceClient.writeStream(request.getPrompt(), request.getType(),
-                        resolveSkillContent(request.getSkillId()), onDelta)
-                : aiServiceClient.writeStream(request.getPrompt(), request.getType(),
-                        resolveSkillContent(request.getSkillId()), onDelta,
-                        channel.getBaseUrl(), channel.getApiKey(), channelModel(channel, request.getModel()));
+        AiCallResult r;
+        try
+        {
+            r = (channel == null)
+                    ? aiServiceClient.writeStream(request.getPrompt(), request.getType(),
+                            resolveSkillContent(request.getSkillId()), onDelta)
+                    : aiServiceClient.writeStream(request.getPrompt(), request.getType(),
+                            resolveSkillContent(request.getSkillId()), onDelta,
+                            channel.getBaseUrl(), channel.getApiKey(), channelModel(channel, request.getModel()));
+        }
+        catch (RuntimeException e)
+        {
+            refundReserved(userId, reserved); // 生成失败，预留积分原样退回
+            throw e;
+        }
         String content = r.getContent();
-        Long recordId = saveRecord(identityProvider.currentUserId(), request.getWorkId(),
+        Long recordId = saveRecord(userId, request.getWorkId(),
                 resolveWriteType(request.getType()), request.getPrompt(), content,
                 resolveModel(r), r.getTotalTokens());
-        consumePointsBestEffort(identityProvider.currentUserId(), "write", recordId, r.getTotalTokens());
+        settleReserved(userId, "write", recordId, reserved, r.getTotalTokens());
         return new AppAiWriteResult(content, recordId, r.isTruncated());
     }
 
     @Override
     public AppAiWriteResult polishStream(AppAiPolishRequest request, java.util.function.Consumer<String> onDelta)
     {
-        checkPoints(identityProvider.currentUserId());
-        checkContent(identityProvider.currentUserId(), request.getContent());
+        Long userId = identityProvider.currentUserId();
+        checkContent(userId, request.getContent());
+        int reserved = reservePoints(userId, "polish", request.getContent());
         AiChannel channel = resolveChannel(request.getModel());
-        AiCallResult r = (channel == null)
-                ? aiServiceClient.polishStream(request.getContent(), request.getStyle(),
-                        resolveSkillContent(request.getSkillId()), onDelta)
-                : aiServiceClient.polishStream(request.getContent(), request.getStyle(),
-                        resolveSkillContent(request.getSkillId()), onDelta,
-                        channel.getBaseUrl(), channel.getApiKey(), channelModel(channel, request.getModel()));
+        AiCallResult r;
+        try
+        {
+            r = (channel == null)
+                    ? aiServiceClient.polishStream(request.getContent(), request.getStyle(),
+                            resolveSkillContent(request.getSkillId()), onDelta)
+                    : aiServiceClient.polishStream(request.getContent(), request.getStyle(),
+                            resolveSkillContent(request.getSkillId()), onDelta,
+                            channel.getBaseUrl(), channel.getApiKey(), channelModel(channel, request.getModel()));
+        }
+        catch (RuntimeException e)
+        {
+            refundReserved(userId, reserved);
+            throw e;
+        }
         String content = r.getContent();
-        Long recordId = saveRecord(identityProvider.currentUserId(), null,
+        Long recordId = saveRecord(userId, null,
                 WRITE_TYPE_POLISH, request.getContent(), content,
                 resolveModel(r), r.getTotalTokens());
-        consumePointsBestEffort(identityProvider.currentUserId(), "polish", recordId, r.getTotalTokens());
+        settleReserved(userId, "polish", recordId, reserved, r.getTotalTokens());
         return new AppAiWriteResult(content, recordId, r.isTruncated());
     }
 
@@ -392,30 +424,42 @@ public class AiWriteServiceImpl implements IAiWriteService
     @Override
     public AppAiOutlineResult outlineStream(AppAiOutlineRequest request, java.util.function.Consumer<String> onDelta)
     {
-        checkPoints(identityProvider.currentUserId());
-        checkContent(identityProvider.currentUserId(),
+        Long userId = identityProvider.currentUserId();
+        checkContent(userId,
                 (request.getInspiration() == null ? "" : request.getInspiration()));
         Date startedAt = new Date();
         AiChannel channel = resolveChannel(request.getModel());
-        String ledgerContext = buildLedgerContext(identityProvider.currentUserId(), request.getWorkId());
-        AiCallResult r = (channel == null)
-                ? aiServiceClient.outlineStream(request.getInspiration(), request.getGenre(), request.getStyle(),
-                        resolveSkillContent(request.getSkillId()), ledgerContext, onDelta)
-                : aiServiceClient.outlineStream(request.getInspiration(), request.getGenre(), request.getStyle(),
-                        resolveSkillContent(request.getSkillId()), ledgerContext, onDelta,
-                        channel.getBaseUrl(), channel.getApiKey(), channelModel(channel, request.getModel()));
+        String ledgerContext = buildLedgerContext(userId, request.getWorkId());
+        String reserveInput = safe(request.getInspiration()) + safe(request.getGenre())
+                + safe(request.getStyle()) + (ledgerContext == null ? "" : ledgerContext);
+        int reserved = reservePoints(userId, "outline", reserveInput);
+        AiCallResult r;
+        try
+        {
+            r = (channel == null)
+                    ? aiServiceClient.outlineStream(request.getInspiration(), request.getGenre(), request.getStyle(),
+                            resolveSkillContent(request.getSkillId()), ledgerContext, onDelta)
+                    : aiServiceClient.outlineStream(request.getInspiration(), request.getGenre(), request.getStyle(),
+                            resolveSkillContent(request.getSkillId()), ledgerContext, onDelta,
+                            channel.getBaseUrl(), channel.getApiKey(), channelModel(channel, request.getModel()));
+        }
+        catch (RuntimeException e)
+        {
+            refundReserved(userId, reserved);
+            throw e;
+        }
         Date finishedAt = new Date();
         JsonNode outlineNode = parseOutlineJson(r.getContent());
         Object outline = outlineNode.isMissingNode() || outlineNode.isNull()
                 ? null : OUTLINE_MAPPER.convertValue(outlineNode, Object.class);
         String requestNo = generateRequestNo();
-        aiRequestMapper.insertAiRequest(requestNo, identityProvider.currentUserId(), request.getWorkId(),
+        aiRequestMapper.insertAiRequest(requestNo, userId, request.getWorkId(),
                 CAPABILITY_OUTLINE, Math.max(1, r.getTotalTokens()), STATUS_SUCCESS, resolveProvider(),
                 sha256(buildOutlinePrompt(request)), startedAt, finishedAt);
-        Long recordId = saveRecord(identityProvider.currentUserId(), request.getWorkId(),
+        Long recordId = saveRecord(userId, request.getWorkId(),
                 CAPABILITY_OUTLINE, buildOutlineInputText(request), r.getContent(),
                 resolveModel(r), r.getTotalTokens());
-        consumePoints(identityProvider.currentUserId(), "outline", recordId, r.getTotalTokens());
+        settleReserved(userId, "outline", recordId, reserved, r.getTotalTokens());
         AppAiOutlineResult result = new AppAiOutlineResult(outline, requestNo,
                 Math.max(1, r.getTotalTokens()), r.isTruncated());
         result.setContent(r.getContent());
@@ -534,28 +578,43 @@ public class AiWriteServiceImpl implements IAiWriteService
     }
 
     /**
-     * 【去次数化】校验用户积分余额：读取 sys_points_account.balance，
-     * 无账户或不足 1 积分即抛 {@link AiQuotaInsufficientException}（消息为积分文案），由控制器转 400。
+     * 【去次数化】校验用户积分余额：余额必须 ≥ 生成一集的平均消耗（默认 46 积分，
+     * 可用 sys_config.ai.points.min.balance 覆盖），不足直接抛 {@link AiQuotaInsufficientException}
+     * （消息为积分文案），由控制器转 400，前端据此弹「去充值」。
      * 本方法只校验；实际扣减在 AI 调用成功后由 {@link #consumePoints} 完成。
      */
     void checkPoints(Long userId)
     {
-        Integer balance;
+        int b = readBalance(userId);
+        int min = readMinPointsBalance();
+        if (b < min)
+        {
+            throw new AiQuotaInsufficientException("积分不足：当前余额 " + b + " 积分，生成一集约需 "
+                    + min + " 积分，请先充值后继续创作");
+        }
+    }
+
+    /** 生成一集的积分门槛（sys_config ai.points.min.balance），缺失/非法回落 46。 */
+    private int readMinPointsBalance()
+    {
         try
         {
-            balance = jdbcTemplate.queryForObject(
-                    "SELECT balance FROM sys_points_account WHERE user_id = ?",
-                    Integer.class, userId);
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                    "SELECT config_value FROM sys_config WHERE config_key = 'ai.points.min.balance' LIMIT 1");
+            if (!rows.isEmpty() && rows.get(0).get("config_value") != null)
+            {
+                int v = Integer.parseInt(String.valueOf(rows.get(0).get("config_value")).trim());
+                if (v >= 1)
+                {
+                    return v;
+                }
+            }
         }
-        catch (org.springframework.dao.EmptyResultDataAccessException e)
+        catch (Exception e)
         {
-            balance = null;
+            log.warn("读取 ai.points.min.balance 配置失败，使用默认值: {}", e.getMessage());
         }
-        int b = balance == null ? 0 : balance;
-        if (b < MIN_POINTS_COST)
-        {
-            throw new AiQuotaInsufficientException("积分不足，当前余额: " + b + " 积分，请先完成任务或观看广告获取积分");
-        }
+        return DEFAULT_MIN_POINTS_BALANCE;
     }
 
     /**
@@ -572,10 +631,126 @@ public class AiWriteServiceImpl implements IAiWriteService
         consumePoints(userId, capability, businessId, totalTokens, true);
     }
 
-    /** 流式接口内容已经推给前端，扣费失败只留痕，不能再抛异常打断已完成的流。 */
-    private void consumePointsBestEffort(Long userId, String capability, Long businessId, int totalTokens)
+    /**
+     * 流式接口「先扣后结」：按本次生成上限估算需要预留的积分并先扣走，余额不够直接抛
+     * {@link AiQuotaInsufficientException}（不再存在「余额 1 分也能一直白生成」）。
+     * 估算口径 = (ai.gen.max_tokens.[能力] + 输入文本长度) / ai.token.per.point，下限 1 分；
+     * 生成结束后由 {@link #settleReserved} 按实际 token 多退少补。
+     */
+    private int reservePoints(Long userId, String capability, String inputText)
     {
-        consumePoints(userId, capability, businessId, totalTokens, false);
+        int perPoint = readTokenPerPoint();
+        int maxTokens = readMaxTokens(capability);
+        int inputTokens = inputText == null ? 0 : inputText.length();
+        int estimate = Math.max(MIN_POINTS_COST, (maxTokens + inputTokens + perPoint - 1) / perPoint);
+        // 门槛与单次估算取大：余额不足一集平均消耗时，一律不允许发起生成
+        int min = readMinPointsBalance();
+        int need = Math.max(estimate, min);
+        int rows = jdbcTemplate.update(
+                "UPDATE sys_points_account SET balance = balance - ?, total_spent = total_spent + ?, "
+                        + "last_update_date = NOW() WHERE user_id = ? AND balance >= ?",
+                need, need, userId, need);
+        if (rows == 0)
+        {
+            throw new AiQuotaInsufficientException("积分不足：当前余额 " + readBalance(userId) + " 积分，生成一集约需 "
+                    + min + " 积分，请先充值后继续创作");
+        }
+        return need;
+    }
+
+    /** 生成失败时退回预留积分（不写流水，等于本次未发生）。 */
+    private void refundReserved(Long userId, int points)
+    {
+        jdbcTemplate.update(
+                "UPDATE sys_points_account SET balance = balance + ?, total_spent = total_spent - ?, "
+                        + "last_update_date = NOW() WHERE user_id = ?",
+                points, points, userId);
+    }
+
+    /**
+     * 流式结算：按实际 token 计算应扣积分，与预留额度比对后多退少补，并写 SPEND 流水。
+     * 实际超出预留时补扣差额；补扣仍不足属于极端并发情形，记 error 留痕便于对账。
+     */
+    private void settleReserved(Long userId, String capability, Long businessId, int reserved, int totalTokens)
+    {
+        int perPoint = readTokenPerPoint();
+        int actual = totalTokens <= 0 ? MIN_POINTS_COST : 1 + (totalTokens - 1) / perPoint;
+        int delta = actual - reserved;
+        if (delta < 0)
+        {
+            refundReserved(userId, -delta);
+        }
+        else if (delta > 0)
+        {
+            int rows = jdbcTemplate.update(
+                    "UPDATE sys_points_account SET balance = balance - ?, total_spent = total_spent + ?, "
+                            + "last_update_date = NOW() WHERE user_id = ? AND balance >= ?",
+                    delta, delta, userId, delta);
+            if (rows == 0)
+            {
+                log.error("流式生成实际消耗超出预留积分 userId={} capability={} businessId={} reserved={} actual={} 差额未扣={}",
+                        userId, capability, businessId, reserved, actual, delta);
+            }
+        }
+        Integer after = readBalanceOrNull(userId);
+        int balanceAfter = after == null ? 0 : after;
+        try
+        {
+            jdbcTemplate.update(
+                    "INSERT INTO sys_points_record (user_id, change_type, points, balance_after, "
+                            + "source, related_id, remark, created_at) "
+                            + "VALUES (?, 'SPEND', ?, ?, 'AI', ?, ?, NOW())",
+                    userId, actual, balanceAfter, businessId,
+                    "AI创作消耗(" + capability + "): " + totalTokens + " token = " + actual + " 积分");
+        }
+        catch (Exception e)
+        {
+            log.error("写积分流水失败 userId={} businessId={}: {}", userId, businessId, e.getMessage());
+        }
+    }
+
+    /** 读取某能力单次生成上限（sys_config ai.gen.max_tokens.[能力]），缺失或非正数回落 8192。 */
+    private int readMaxTokens(String capability)
+    {
+        try
+        {
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                    "SELECT config_value FROM sys_config WHERE config_key = ? LIMIT 1",
+                    "ai.gen.max_tokens." + capability);
+            if (!rows.isEmpty() && rows.get(0).get("config_value") != null)
+            {
+                int v = Integer.parseInt(String.valueOf(rows.get(0).get("config_value")).trim());
+                if (v > 0)
+                {
+                    return v;
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            log.warn("读取 ai.gen.max_tokens.{} 配置失败，使用默认值: {}", capability, e.getMessage());
+        }
+        return DEFAULT_MAX_TOKENS;
+    }
+
+    /** 当前余额（无账户按 0）。 */
+    private int readBalance(Long userId)
+    {
+        Integer b = readBalanceOrNull(userId);
+        return b == null ? 0 : b;
+    }
+
+    private Integer readBalanceOrNull(Long userId)
+    {
+        try
+        {
+            return jdbcTemplate.queryForObject(
+                    "SELECT balance FROM sys_points_account WHERE user_id = ?", Integer.class, userId);
+        }
+        catch (org.springframework.dao.EmptyResultDataAccessException e)
+        {
+            return null;
+        }
     }
 
     /** 新结构化接口在事务内扣费，扣减或写流水失败时回滚业务记录。 */
@@ -589,10 +764,12 @@ public class AiWriteServiceImpl implements IAiWriteService
         int tokenPerPoint = readTokenPerPoint();
         int points = totalTokens <= 0 ? MIN_POINTS_COST
                 : 1 + (totalTokens - 1) / tokenPerPoint;
+        // total_spent 与 balance 同一条语句累加：扣费成功就必须进「累计消耗」，
+        // 否则福利页/管理端的累计消耗长期为 0（只有兑换扣费走 decreaseBalance 会累加）。
         int rows = jdbcTemplate.update(
-                "UPDATE sys_points_account SET balance = balance - ?, last_update_date = NOW() "
-                        + "WHERE user_id = ? AND balance >= ?",
-                points, userId, points);
+                "UPDATE sys_points_account SET balance = balance - ?, total_spent = total_spent + ?, "
+                        + "last_update_date = NOW() WHERE user_id = ? AND balance >= ?",
+                points, points, userId, points);
         if (rows == 0)
         {
             if (atomic)
@@ -1527,28 +1704,40 @@ public class AiWriteServiceImpl implements IAiWriteService
     public AppAiStoryboardResult storyboardStream(AppAiStoryboardRequest request,
             java.util.function.Consumer<String> onDelta)
     {
-        checkPoints(identityProvider.currentUserId());
-        checkContent(identityProvider.currentUserId(),
+        Long userId = identityProvider.currentUserId();
+        checkContent(userId,
                 (request.getScript() == null ? "" : request.getScript()));
         Date startedAt = new Date();
         AiChannel channel = resolveChannel(request.getModel());
         String model = resolveStoryboardModel(request.getModel(), channel);
-        AiCallResult r = aiServiceClient.storyboardStream(request.getScript(), request.getStyle(),
-                resolveSkillContent(request.getSkillId()), request.getChapterTitle(),
-                request.getStylePrompt(), onDelta,
-                channel == null ? null : channel.getBaseUrl(),
-                channel == null ? null : channel.getApiKey(),
-                model);
+        String reserveInput = safe(request.getScript()) + safe(request.getStylePrompt())
+                + safe(request.getStyle());
+        int reserved = reservePoints(userId, "storyboard", reserveInput);
+        AiCallResult r;
+        try
+        {
+            r = aiServiceClient.storyboardStream(request.getScript(), request.getStyle(),
+                    resolveSkillContent(request.getSkillId()), request.getChapterTitle(),
+                    request.getStylePrompt(), onDelta,
+                    channel == null ? null : channel.getBaseUrl(),
+                    channel == null ? null : channel.getApiKey(),
+                    model);
+        }
+        catch (RuntimeException e)
+        {
+            refundReserved(userId, reserved);
+            throw e;
+        }
         Date finishedAt = new Date();
         String content = normalizeStoryboardHeading(r.getContent(), request.getChapterTitle());
         String requestNo = generateRequestNo();
-        aiRequestMapper.insertAiRequest(requestNo, identityProvider.currentUserId(), request.getWorkId(),
+        aiRequestMapper.insertAiRequest(requestNo, userId, request.getWorkId(),
                 CAPABILITY_STORYBOARD, Math.max(1, r.getTotalTokens()), STATUS_SUCCESS, resolveProvider(),
                 sha256(buildStoryboardPrompt(request)), startedAt, finishedAt);
-        Long recordId = saveRecord(identityProvider.currentUserId(), request.getWorkId(),
+        Long recordId = saveRecord(userId, request.getWorkId(),
                 CAPABILITY_STORYBOARD, buildStoryboardInputText(request), content,
                 resolveModel(r), r.getTotalTokens());
-        consumePoints(identityProvider.currentUserId(), "storyboard", recordId, r.getTotalTokens());
+        settleReserved(userId, "storyboard", recordId, reserved, r.getTotalTokens());
         return new AppAiStoryboardResult(content, requestNo, Math.max(1, r.getTotalTokens()), false);
     }
 
