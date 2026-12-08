@@ -15,6 +15,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,7 +43,9 @@ import com.smartscript.platform.content.exception.AiQuotaInsufficientException;
 import com.smartscript.platform.content.exception.AiServiceUnavailableException;
 import com.smartscript.platform.content.service.AiPrompts;
 import com.smartscript.platform.content.service.AiPromptService;
+import com.smartscript.platform.content.service.IAiSkillService;
 import com.smartscript.platform.content.service.IAiWriteService;
+import com.smartscript.platform.identity.IdentityProvider;
 import com.smartscript.platform.content.service.impl.BlueprintService;
 import com.smartscript.platform.content.service.impl.ChapterDraftService;
 import com.smartscript.platform.content.service.impl.GalleryAssetService;
@@ -86,6 +89,13 @@ public class AppAiController
     private final AiPromptService aiPromptService;
     private final GalleryAssetService galleryAssetService;
     private final com.smartscript.platform.content.service.impl.AiImageService imageService;
+
+    /** 用户级 skill 定制（只影响当前登录人，不改公司基线） */
+    @Autowired
+    private IAiSkillService aiSkillService;
+
+    @Autowired
+    private IdentityProvider identityProvider;
 
     public AppAiController(IAiWriteService aiWriteService, BlueprintService blueprints, ChapterDraftService chapters,
             AiPromptService aiPromptService, GalleryAssetService galleryAssetService,
@@ -455,6 +465,137 @@ public class AppAiController
     {
         List<Map<String, Object>> list = aiWriteService.listEnabledSkills();
         return AppApiResponse.ok(list);
+    }
+
+    /**
+     * 当前用户在某个 skill 上的文件清单（目录树数据源）。
+     *
+     * 返回公司基线文件 + 本人覆盖标记；baseChanged=true 表示公司原版在本人
+     * 首次定制后更新过，前端据此提示「原版已更新」。
+     */
+    @GetMapping("/skills/{skillId}/files")
+    public AppApiResponse<Map<String, Object>> skillFiles(@PathVariable("skillId") Long skillId)
+    {
+        Long userId = identityProvider.currentUserId();
+        if (userId == null)
+        {
+            return AppApiResponse.fail(401, "请先登录后再查看 skill");
+        }
+        try
+        {
+            return AppApiResponse.ok(aiSkillService.listSkillFiles(skillId, userId));
+        }
+        catch (IllegalArgumentException e)
+        {
+            return AppApiResponse.fail(CODE_BAD_REQUEST, e.getMessage());
+        }
+    }
+
+    /**
+     * 读取单个 skill 文件全文（本人覆盖优先），回带基线内容供对比/还原。
+     */
+    @GetMapping("/skills/{skillId}/file")
+    public AppApiResponse<Map<String, Object>> skillFile(@PathVariable("skillId") Long skillId,
+            @RequestParam(value = "path", required = false) String path)
+    {
+        Long userId = identityProvider.currentUserId();
+        if (userId == null)
+        {
+            return AppApiResponse.fail(401, "请先登录后再查看 skill");
+        }
+        try
+        {
+            return AppApiResponse.ok(aiSkillService.readSkillFile(skillId, userId, path));
+        }
+        catch (IllegalArgumentException e)
+        {
+            return AppApiResponse.fail(CODE_BAD_REQUEST, e.getMessage());
+        }
+    }
+
+    /**
+     * 保存对单个文件的修改（只写本人覆盖，不改公司基线）；入参 {path, content}。
+     */
+    @PutMapping("/skills/{skillId}/file")
+    public AppApiResponse<Map<String, Object>> saveSkillFile(@PathVariable("skillId") Long skillId,
+            @RequestBody(required = false) Map<String, Object> body)
+    {
+        Long userId = identityProvider.currentUserId();
+        if (userId == null)
+        {
+            return AppApiResponse.fail(401, "请先登录后再保存 skill");
+        }
+        String path = trimToNull(asString(body, "path"));
+        if (path == null)
+        {
+            return AppApiResponse.fail(CODE_BAD_REQUEST, "文件路径不能为空");
+        }
+        String content = asString(body, "content");
+        if (content == null)
+        {
+            return AppApiResponse.fail(CODE_BAD_REQUEST, "文件内容不能为空");
+        }
+        try
+        {
+            return AppApiResponse.ok(aiSkillService.saveSkillFile(skillId, userId, path, content));
+        }
+        catch (IllegalArgumentException e)
+        {
+            return AppApiResponse.fail(CODE_BAD_REQUEST, e.getMessage());
+        }
+    }
+
+    /**
+     * 还原单个文件为公司当前基线；query 参数 path。
+     */
+    @DeleteMapping("/skills/{skillId}/file")
+    public AppApiResponse<Map<String, Object>> revertSkillFile(@PathVariable("skillId") Long skillId,
+            @RequestParam(value = "path", required = false) String path,
+            @RequestBody(required = false) Map<String, Object> body)
+    {
+        Long userId = identityProvider.currentUserId();
+        if (userId == null)
+        {
+            return AppApiResponse.fail(401, "请先登录后再还原 skill");
+        }
+        String target = trimToNull(path);
+        if (target == null)
+        {
+            target = trimToNull(asString(body, "path"));
+        }
+        if (target == null)
+        {
+            return AppApiResponse.fail(CODE_BAD_REQUEST, "文件路径不能为空");
+        }
+        try
+        {
+            return AppApiResponse.ok(aiSkillService.revertSkillFile(skillId, userId, target));
+        }
+        catch (IllegalArgumentException e)
+        {
+            return AppApiResponse.fail(CODE_BAD_REQUEST, e.getMessage());
+        }
+    }
+
+    /**
+     * 整包还原：删除本人对该 skill 的全部覆盖，回到公司当前基线。
+     */
+    @DeleteMapping("/skills/{skillId}/override")
+    public AppApiResponse<Map<String, Object>> revertSkill(@PathVariable("skillId") Long skillId)
+    {
+        Long userId = identityProvider.currentUserId();
+        if (userId == null)
+        {
+            return AppApiResponse.fail(401, "请先登录后再还原 skill");
+        }
+        try
+        {
+            return AppApiResponse.ok(aiSkillService.revertSkill(skillId, userId));
+        }
+        catch (IllegalArgumentException e)
+        {
+            return AppApiResponse.fail(CODE_BAD_REQUEST, e.getMessage());
+        }
     }
 
     /**

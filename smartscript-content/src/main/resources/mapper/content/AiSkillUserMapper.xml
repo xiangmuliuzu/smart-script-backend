@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smartscript.platform.content.mapper.AiSkillUserMapper">
+
+    <resultMap type="com.smartscript.platform.content.domain.AiSkillUser" id="AiSkillUserResult">
+        <id     property="id"         column="id" />
+        <result property="userId"     column="user_id" />
+        <result property="skillId"    column="skill_id" />
+        <result property="baseHash"   column="base_hash" />
+        <result property="createTime" column="create_time" />
+        <result property="updateTime" column="update_time" />
+    </resultMap>
+
+    <resultMap type="com.smartscript.platform.content.domain.AiSkillUserFile" id="AiSkillUserFileResult">
+        <id     property="id"         column="id" />
+        <result property="userId"     column="user_id" />
+        <result property="skillId"    column="skill_id" />
+        <result property="filePath"   column="file_path" />
+        <result property="content"    column="content" />
+        <result property="createTime" column="create_time" />
+        <result property="updateTime" column="update_time" />
+    </resultMap>
+
+    <select id="selectUserMeta" resultMap="AiSkillUserResult">
+        select id, user_id, skill_id, base_hash, create_time, update_time
+        from sys_ai_skill_user
+        where user_id = #{userId} and skill_id = #{skillId}
+        limit 1
+    </select>
+
+    <select id="selectUserFiles" resultMap="AiSkillUserFileResult">
+        select id, user_id, skill_id, file_path, content, create_time, update_time
+        from sys_ai_skill_user_file
+        where user_id = #{userId} and skill_id = #{skillId}
+        order by file_path asc
+    </select>
+
+    <select id="selectUserFile" resultMap="AiSkillUserFileResult">
+        select id, user_id, skill_id, file_path, content, create_time, update_time
+        from sys_ai_skill_user_file
+        where user_id = #{userId} and skill_id = #{skillId} and file_path = #{filePath}
+        limit 1
+    </select>
+
+    <insert id="upsertUserMeta">
+        insert into sys_ai_skill_user (user_id, skill_id, base_hash, create_time, update_time)
+        values (#{userId}, #{skillId}, #{baseHash}, NOW(), NOW())
+        on duplicate key update update_time = NOW()
+    </insert>
+
+    <insert id="upsertUserFile">
+        insert into sys_ai_skill_user_file (user_id, skill_id, file_path, content, create_time, update_time)
+        values (#{userId}, #{skillId}, #{filePath}, #{content}, NOW(), NOW())
+        on duplicate key update content = values(content), update_time = NOW()
+    </insert>
+
+    <delete id="deleteUserFile">
+        delete from sys_ai_skill_user_file
+        where user_id = #{userId} and skill_id = #{skillId} and file_path = #{filePath}
+    </delete>
+
+    <delete id="deleteUserFiles">
+        delete from sys_ai_skill_user_file
+        where user_id = #{userId} and skill_id = #{skillId}
+    </delete>
+
+    <delete id="deleteUserMeta">
+        delete from sys_ai_skill_user
+        where user_id = #{userId} and skill_id = #{skillId}
+    </delete>
+
+    <select id="countUserFiles" resultType="int">
+        select count(1) from sys_ai_skill_user_file
+        where user_id = #{userId} and skill_id = #{skillId}
+    </select>
+
+</mapper>

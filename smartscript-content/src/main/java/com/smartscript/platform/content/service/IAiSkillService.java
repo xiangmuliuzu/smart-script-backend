@@ -1,6 +1,7 @@
 package com.smartscript.platform.content.service;
 
 import java.util.List;
+import java.util.Map;
 import com.smartscript.platform.content.domain.AiSkill;
 
 /**
@@ -66,4 +67,67 @@ public interface IAiSkillService
      * @return skill 文本内容（无则 null）
      */
     String resolveSkillContent(Long skillId);
+
+    /**
+     * 读取指定 skill 的文本内容，并叠加该用户自己的文件覆盖（AI 调用注入 prompt 用）。
+     *
+     * userId 为 null 时等价于只读公司基线；未定制/已停用/内容为空时返回基线。
+     *
+     * @param skillId skill ID
+     * @param userId  当前登录用户 ID（可为 null）
+     * @return skill 文本内容（无则 null）
+     */
+    String resolveSkillContent(Long skillId, Long userId);
+
+    /**
+     * 用户在某一 skill 上的文件清单（目录树数据源）。
+     *
+     * 返回 skillName / skillType / customized / baseChanged / baseHash /
+     * currentBaseHash / files=[{path, baseSize, size, edited, orphan}]。
+     *
+     * @param skillId skill ID
+     * @param userId  当前用户 ID
+     * @return 清单
+     */
+    Map<String, Object> listSkillFiles(Long skillId, Long userId);
+
+    /**
+     * 读取单个文件内容（用户覆盖优先），并回带基线内容供「对比/单文件还原」。
+     *
+     * @param skillId  skill ID
+     * @param userId   当前用户 ID
+     * @param filePath 基线内的相对路径
+     * @return {path, content, baseContent, edited}
+     */
+    Map<String, Object> readSkillFile(Long skillId, Long userId, String filePath);
+
+    /**
+     * 保存用户对单个文件的修改（只影响本人，不改基线）。
+     *
+     * @param skillId  skill ID
+     * @param userId   当前用户 ID
+     * @param filePath 基线内的相对路径
+     * @param content  新内容
+     * @return {path, edited, customizedFiles}
+     */
+    Map<String, Object> saveSkillFile(Long skillId, Long userId, String filePath, String content);
+
+    /**
+     * 还原单个文件为公司当前基线。
+     *
+     * @param skillId  skill ID
+     * @param userId   当前用户 ID
+     * @param filePath 相对路径
+     * @return {path, edited=false, customizedFiles}
+     */
+    Map<String, Object> revertSkillFile(Long skillId, Long userId, String filePath);
+
+    /**
+     * 整包还原：删除该用户在此 skill 上的全部覆盖。
+     *
+     * @param skillId skill ID
+     * @param userId  当前用户 ID
+     * @return {skillId, customized=false, customizedFiles=0}
+     */
+    Map<String, Object> revertSkill(Long skillId, Long userId);
 }

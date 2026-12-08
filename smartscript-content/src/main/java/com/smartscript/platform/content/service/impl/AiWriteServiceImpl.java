@@ -115,8 +115,12 @@ public class AiWriteServiceImpl implements IAiWriteService
     /** 去次数化：1 积分默认对应 token 数（sys_config key=ai.token.per.point，管理员可调，默认 1000） */
     private static final int DEFAULT_TOKEN_PER_POINT = 1000;
 
-    /** 每次 AI 调用最低扣 1 积分（防止 0 积分调用） */
-    private static final int MIN_POINTS_COST = 1;
+    /**
+     * 每次 AI 调用最低扣减积分（起步价）：短输出（如 600 token 的分镜）按换算不足 1 积分，
+     * 统一按起步价计费，避免「生成一次只扣 1 分」的低价刷量。可用 sys_config
+     * ai.points.min.cost 覆盖，默认 10。
+     */
+    private static final int DEFAULT_MIN_POINTS_COST = 10;
 
     /**
      * 发起 AI 创作的最低余额门槛（积分）。
@@ -642,7 +646,7 @@ public class AiWriteServiceImpl implements IAiWriteService
         int perPoint = readTokenPerPoint();
         int maxTokens = readMaxTokens(capability);
         int inputTokens = inputText == null ? 0 : inputText.length();
-        int estimate = Math.max(MIN_POINTS_COST, (maxTokens + inputTokens + perPoint - 1) / perPoint);
+        int estimate = Math.max(readMinPointsCost(), (maxTokens + inputTokens + perPoint - 1) / perPoint);
         // 门槛与单次估算取大：余额不足一集平均消耗时，一律不允许发起生成
         int min = readMinPointsBalance();
         int need = Math.max(estimate, min);
@@ -674,7 +678,8 @@ public class AiWriteServiceImpl implements IAiWriteService
     private void settleReserved(Long userId, String capability, Long businessId, int reserved, int totalTokens)
     {
         int perPoint = readTokenPerPoint();
-        int actual = totalTokens <= 0 ? MIN_POINTS_COST : 1 + (totalTokens - 1) / perPoint;
+        int actual = totalTokens <= 0 ? readMinPointsCost()
+                : Math.max(readMinPointsCost(), 1 + (totalTokens - 1) / perPoint);
         int delta = actual - reserved;
         if (delta < 0)
         {
@@ -762,8 +767,8 @@ public class AiWriteServiceImpl implements IAiWriteService
     private int consumePoints(Long userId, String capability, Long businessId, int totalTokens, boolean atomic)
     {
         int tokenPerPoint = readTokenPerPoint();
-        int points = totalTokens <= 0 ? MIN_POINTS_COST
-                : 1 + (totalTokens - 1) / tokenPerPoint;
+        int points = totalTokens <= 0 ? readMinPointsCost()
+                : Math.max(readMinPointsCost(), 1 + (totalTokens - 1) / tokenPerPoint);
         // total_spent 与 balance 同一条语句累加：扣费成功就必须进「累计消耗」，
         // 否则福利页/管理端的累计消耗长期为 0（只有兑换扣费走 decreaseBalance 会累加）。
         int rows = jdbcTemplate.update(
@@ -838,6 +843,32 @@ public class AiWriteServiceImpl implements IAiWriteService
             log.warn("读取 ai.token.per.point 配置失败，使用默认值: {}", e.getMessage());
         }
         return DEFAULT_TOKEN_PER_POINT;
+    }
+
+    /**
+     * 读取单次 AI 调用起步价（sys_config key=ai.points.min.cost）；缺失/非法回退默认 10。
+     * 短输出即使 token 换算不足 1 积分，也按起步价扣，避免 1 积分刷量。
+     */
+    private int readMinPointsCost()
+    {
+        try
+        {
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                    "SELECT config_value FROM sys_config WHERE config_key = 'ai.points.min.cost' LIMIT 1");
+            if (!rows.isEmpty() && rows.get(0).get("config_value") != null)
+            {
+                int v = Integer.parseInt(String.valueOf(rows.get(0).get("config_value")).trim());
+                if (v >= 1)
+                {
+                    return v;
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            log.warn("读取 ai.points.min.cost 配置失败，使用默认值: {}", e.getMessage());
+        }
+        return DEFAULT_MIN_POINTS_COST;
     }
 
     /**
@@ -1558,7 +1589,13 @@ public class AiWriteServiceImpl implements IAiWriteService
 
     private String resolveSkillContent(Long skillId)
     {
-        return aiSkillService.resolveSkillContent(skillId);
+        if (skillId == null)
+        {
+            return null;
+        }
+        // 带上当前用户：用户自定义过的 skill 只对自己的生成生效，未定制则回落到公司基线
+        Long userId = identityProvider == null ? null : identityProvider.currentUserId();
+        return aiSkillService.resolveSkillContent(skillId, userId);
     }
 
     /**

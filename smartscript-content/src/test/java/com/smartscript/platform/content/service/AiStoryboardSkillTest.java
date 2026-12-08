@@ -91,7 +91,7 @@ class AiStoryboardSkillTest
     {
         String script = "第一幕：雨夜，女主在便利店躲雨，遇见男主。";
         String skillContent = "你是悬疑烧脑导演，要求每镜埋一个线索。";
-        when(aiSkillService.resolveSkillContent(1L)).thenReturn(skillContent);
+        when(aiSkillService.resolveSkillContent(eq(1L), any())).thenReturn(skillContent);
         when(aiServiceClient.storyboard(eq(script), eq("电影感"), eq(skillContent), nullable(String.class),
                 nullable(String.class), nullable(String.class), nullable(String.class), nullable(String.class)))
                 .thenReturn(new AiCallResult("【第一场】便利店 夜\n镜1 全景...", 800, "deepseek-flash"));
@@ -145,7 +145,7 @@ class AiStoryboardSkillTest
                 nullable(String.class), nullable(String.class), nullable(String.class), nullable(String.class),
                 nullable(String.class));
         // 无 skillId 时不做 skill 解析
-        verify(aiSkillService, never()).resolveSkillContent(any(Long.class));
+        verify(aiSkillService, never()).resolveSkillContent(any(), any());
     }
 
     @Test
@@ -226,7 +226,7 @@ class AiStoryboardSkillTest
     {
         String script = "第四幕：女主决定离开。";
         String skillContent = "你是甜宠爆款导演，要求每镜突出心动细节。";
-        when(aiSkillService.resolveSkillContent(2L)).thenReturn(skillContent);
+        when(aiSkillService.resolveSkillContent(eq(2L), any())).thenReturn(skillContent);
         when(aiServiceClient.storyboardStream(eq(script), nullable(String.class), eq(skillContent),
                 nullable(String.class), nullable(String.class), org.mockito.ArgumentMatchers.<Consumer<String>>any(),
                 nullable(String.class), nullable(String.class), nullable(String.class)))
@@ -305,7 +305,7 @@ class AiStoryboardSkillTest
     void outlineWithSkillInjectsSkillContent() throws Exception
     {
         String skillContent = "你是悬疑烧脑导演，大纲必须埋满线索。";
-        when(aiSkillService.resolveSkillContent(1L)).thenReturn(skillContent);
+        when(aiSkillService.resolveSkillContent(eq(1L), any())).thenReturn(skillContent);
         String outlineJson = "{\"outline\":{\"title\":\"雨夜迷局\",\"logline\":\"一场雨夜偶遇引出连环谜案\"}}";
         when(aiServiceClient.outline(eq("雨夜便利店"), eq("悬疑"), eq("烧脑"), eq(skillContent)))
                 .thenReturn(new AiCallResult(outlineJson, 400, "deepseek-flash"));
