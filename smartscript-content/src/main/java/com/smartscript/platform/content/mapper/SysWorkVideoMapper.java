@@ -52,6 +52,9 @@ public interface SysWorkVideoMapper
     /** 一个合集内的全部视频（含来源分镜信息）。 */
     List<Map<String, Object>> selectCollectionVideos(@Param("workId") Long workId);
 
+    /** 作品对外公开的视频：仅审核通过/已发布且成片可用。 */
+    List<Map<String, Object>> selectPublishedVideos(@Param("workId") Long workId);
+
     /** 合集统计：视频数、已生成、审核中、已发布、总时长。 */
     Map<String, Object> selectCollectionSummary(@Param("workId") Long workId);
 

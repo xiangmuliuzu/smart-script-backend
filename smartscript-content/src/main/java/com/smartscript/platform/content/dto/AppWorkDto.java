@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.util.Date;
 import java.util.List;
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.smartscript.platform.content.domain.WorkLicensePrice;
 
 /**
  * 书城作品（App 侧只读下发对象）。
@@ -62,6 +63,9 @@ public class AppWorkDto
 
     /** 改编授权价格 */
     private BigDecimal priceAdaptation;
+
+    /** 作者自定义的授权定价档位（详情下发，列表为空） */
+    private List<WorkLicensePrice> licensePrices;
 
     /** 交易类型 */
     private String tradeType;
@@ -304,6 +308,16 @@ public class AppWorkDto
     public void setPriceAdaptation(BigDecimal priceAdaptation)
     {
         this.priceAdaptation = priceAdaptation;
+    }
+
+    public List<WorkLicensePrice> getLicensePrices()
+    {
+        return licensePrices;
+    }
+
+    public void setLicensePrices(List<WorkLicensePrice> licensePrices)
+    {
+        this.licensePrices = licensePrices;
     }
 
     public String getTradeType()

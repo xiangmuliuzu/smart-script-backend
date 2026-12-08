@@ -94,6 +94,9 @@ public class SysWork extends BaseEntity
     /** 改编授权价格 */
     private BigDecimal priceAdaptation;
 
+    /** 作者自定义的授权定价档位（sys_work_license_price，详情按需回填） */
+    private List<WorkLicensePrice> licensePrices;
+
     /** 交易类型 */
     private String tradeType;
 
@@ -357,6 +360,16 @@ public class SysWork extends BaseEntity
     public void setPriceAdaptation(BigDecimal priceAdaptation)
     {
         this.priceAdaptation = priceAdaptation;
+    }
+
+    public List<WorkLicensePrice> getLicensePrices()
+    {
+        return licensePrices;
+    }
+
+    public void setLicensePrices(List<WorkLicensePrice> licensePrices)
+    {
+        this.licensePrices = licensePrices;
     }
 
     public String getTradeType()

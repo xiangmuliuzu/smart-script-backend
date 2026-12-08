@@ -20,6 +20,9 @@ public interface IAppWorkVideoService
     /** 单个合集：作品信息、视频列表与统计。 */
     Map<String, Object> getCollectionDetail(Long ownerId, Long workId);
 
+    /** 作品对外公开的视频（审核通过/已发布且成片可用），游客可读。 */
+    List<Map<String, Object>> listPublishedVideos(Long workId);
+
     /** 某部剧本的 AI 生成视频记录（含所用模型、时长与结果）。 */
     List<Map<String, Object>> listGenerationRecords(Long ownerId, Long workId);
 

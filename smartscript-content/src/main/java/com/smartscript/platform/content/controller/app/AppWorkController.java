@@ -1,5 +1,8 @@
 package com.smartscript.platform.content.controller.app;
 
+import java.util.List;
+import java.util.Map;
+
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -12,6 +15,7 @@ import com.smartscript.platform.content.dto.AppPreviewDto;
 import com.smartscript.platform.content.dto.AppWorkDto;
 import com.smartscript.platform.content.dto.AppWorkQuery;
 import com.smartscript.platform.content.service.IAppBookstoreService;
+import com.smartscript.platform.content.service.IAppWorkVideoService;
 
 /**
  * App 书城作品（B 模块，接口文档 2.7.1 表 2-81 作品列表 / 2.7.2 表 2-82 作品详情）。
@@ -34,10 +38,12 @@ public class AppWorkController
     private static final int CODE_NOT_FOUND = 404;
 
     private final IAppBookstoreService bookstoreService;
+    private final IAppWorkVideoService videoService;
 
-    public AppWorkController(IAppBookstoreService bookstoreService)
+    public AppWorkController(IAppBookstoreService bookstoreService, IAppWorkVideoService videoService)
     {
         this.bookstoreService = bookstoreService;
+        this.videoService = videoService;
     }
 
     /**
@@ -110,6 +116,25 @@ public class AppWorkController
             return AppApiResponse.fail(CODE_NOT_FOUND, "作品不存在或已下架");
         }
         return AppApiResponse.ok(bookstoreService.getWorkContact(work));
+    }
+
+    /**
+     * 作品公开视频（游客可读）
+     *
+     * 只下发审核通过或已发布、且成片可用的视频；未上架/不存在按 404，
+     * 未过审的视频不会出现在这里。
+     *
+     * @param workId 作品ID
+     */
+    @GetMapping("/{workId}/videos")
+    public AppApiResponse<List<Map<String, Object>>> videos(@PathVariable Long workId)
+    {
+        AppWorkDto work = bookstoreService.getWork(workId);
+        if (work == null)
+        {
+            return AppApiResponse.fail(CODE_NOT_FOUND, "作品不存在或已下架");
+        }
+        return AppApiResponse.ok(videoService.listPublishedVideos(workId));
     }
 
     /**

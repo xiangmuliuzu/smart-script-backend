@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smartscript.platform.content.mapper.WorkLicensePriceMapper">
+
+	<resultMap type="WorkLicensePrice" id="WorkLicensePriceResult">
+		<id     property="id"          column="id"           />
+		<result property="workId"      column="work_id"      />
+		<result property="licenseKey"  column="license_key"  />
+		<result property="licenseName" column="license_name" />
+		<result property="price"       column="price"        />
+		<result property="sort"        column="sort"         />
+	</resultMap>
+
+	<select id="selectByWorkId" parameterType="Long" resultMap="WorkLicensePriceResult">
+		SELECT id, work_id, license_key, license_name, price, sort
+		FROM sys_work_license_price
+		WHERE work_id = #{workId}
+		ORDER BY sort, id
+	</select>
+
+	<delete id="deleteByWorkId" parameterType="Long">
+		DELETE FROM sys_work_license_price WHERE work_id = #{workId}
+	</delete>
+
+	<insert id="batchInsert">
+		INSERT INTO sys_work_license_price
+			(work_id, license_key, license_name, price, sort, create_time, update_time)
+		VALUES
+		<foreach collection="list" item="item" separator=",">
+			(#{item.workId}, #{item.licenseKey}, #{item.licenseName}, #{item.price}, #{item.sort}, NOW(), NOW())
+		</foreach>
+	</insert>
+
+</mapper>

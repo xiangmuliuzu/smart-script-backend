@@ -59,6 +59,14 @@ public interface IAppUserWorkService
     void updateWorkPricing(Long userId, Long workId, BigDecimal priceNonExclusive,
             BigDecimal priceExclusive, BigDecimal priceAdaptation);
 
+    /**
+     * 全量保存作者自定义授权定价档位。
+     *
+     * 每项 {licenseKey?, licenseName, price}；内置三档 key 固定，新增档位服务端生成 c 开头的 key。
+     * 内置档位价格同步回 sys_work 三列，sys_work.price 取全部档位最低价。
+     */
+    void updateWorkLicensePrices(Long userId, Long workId, List<java.util.Map<String, Object>> tiers);
+
     default void updateWorkBase(Long userId, Long workId, String title, String summary, String cover,
             List<Integer> tagIds, BigDecimal price, String tradeType, Integer channelId)
     {

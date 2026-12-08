@@ -8,12 +8,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import com.smartscript.platform.content.domain.SysWork;
 import com.smartscript.platform.content.domain.SysWorkChapter;
+import com.smartscript.platform.content.domain.WorkLicensePrice;
 import com.smartscript.platform.content.dto.AppWorkTagDto;
 import com.smartscript.platform.content.dto.CopyrightAssetDto;
 import com.smartscript.platform.content.dto.CopyrightAssetQuery;
 import com.smartscript.platform.content.mapper.SysTagMapper;
 import com.smartscript.platform.content.mapper.SysWorkChapterMapper;
 import com.smartscript.platform.content.mapper.SysContentWorkMapper;
+import com.smartscript.platform.content.mapper.WorkLicensePriceMapper;
 import com.smartscript.platform.content.service.ISysWorkService;
 
 /**
@@ -37,6 +39,9 @@ public class SysWorkServiceImpl implements ISysWorkService
     @Autowired
     private SysTagMapper tagMapper;
 
+    @Autowired(required = false)
+    private WorkLicensePriceMapper licensePriceMapper;
+
     @Override
     public List<SysWork> selectWorkList(SysWork query)
     {
@@ -52,8 +57,23 @@ public class SysWorkServiceImpl implements ISysWorkService
         if (work != null)
         {
             fillTags(List.of(work));
+            fillLicensePrices(work);
         }
         return work;
+    }
+
+    /** 管理端详情展示作者的授权定价档位：优先读档位表，旧数据回落三列。 */
+    private void fillLicensePrices(SysWork work)
+    {
+        if (licensePriceMapper == null || work.getWorkId() == null)
+        {
+            return;
+        }
+        List<WorkLicensePrice> tiers = licensePriceMapper.selectByWorkId(work.getWorkId());
+        work.setLicensePrices(tiers != null && !tiers.isEmpty()
+                ? tiers
+                : WorkLicensePrice.builtinTiers(work.getPriceNonExclusive(), work.getPriceExclusive(),
+                        work.getPriceAdaptation()));
     }
 
     /** 批量回填作品标签，避免列表逐作品查询造成 N+1 */

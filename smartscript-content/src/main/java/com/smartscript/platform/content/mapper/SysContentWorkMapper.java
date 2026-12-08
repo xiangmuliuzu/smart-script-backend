@@ -302,4 +302,16 @@ public interface SysContentWorkMapper
         + "AND JSON_CONTAINS(ext_json, '\"search\"', '$.showScope') "
         + "AND CAST(JSON_EXTRACT(ext_json, '$.searchWeight') AS UNSIGNED) BETWEEN #{start} AND #{end}")
     public int shiftSearchWeight(@Param("start") int start, @Param("end") int end, @Param("delta") int delta);
+
+    /**
+     * 覆盖三档授权价格列（含显式置空）。
+     *
+     * 作者自定义定价档位后，被删掉的内置档位需要同步清空旧列，避免旧接口/旧客户端读到过期价格。
+     */
+    @org.apache.ibatis.annotations.Update(
+        "UPDATE sys_work SET price_non_exclusive = #{priceNonExclusive}, "
+        + "price_exclusive = #{priceExclusive}, price_adaptation = #{priceAdaptation}, "
+        + "price = #{price}, update_by = #{updateBy}, update_time = NOW() "
+        + "WHERE work_id = #{workId} AND is_deleted = 0")
+    public int updateWorkTierColumns(SysWork work);
 }

@@ -144,6 +144,10 @@ public class AppBookstoreServiceImpl implements IAppBookstoreService
     @Autowired
     private IAppWorkCharacterService characterService;
 
+    /** 作者自定义授权定价档位（旧数据回落 sys_work 三列）。 */
+    @Autowired
+    private com.smartscript.platform.content.mapper.WorkLicensePriceMapper licensePriceMapper;
+
     @Override
     public List<SysBanner> listBanners(String position)
     {
@@ -416,6 +420,13 @@ public class AppBookstoreServiceImpl implements IAppBookstoreService
             // 作品级试读状态需含作者逐章标记的免费章节：preview_enabled/preview_episodes
             // 全项目无写入方，只认这两列会恒显示「未开启试读」
             work.setFreeChapterCount(chapterMapper.countFreeChapters(workId));
+            // 授权定价档位：优先读作者自定义档位表，旧数据回落三列
+            java.util.List<com.smartscript.platform.content.domain.WorkLicensePrice> tiers =
+                    licensePriceMapper == null ? null : licensePriceMapper.selectByWorkId(workId);
+            work.setLicensePrices(tiers != null && !tiers.isEmpty()
+                    ? tiers
+                    : com.smartscript.platform.content.domain.WorkLicensePrice.builtinTiers(
+                            work.getPriceNonExclusive(), work.getPriceExclusive(), work.getPriceAdaptation()));
         }
         return work;
     }

@@ -178,14 +178,25 @@ public class AppUserWorkController
                     str(body.get("cover")), integerList(body.get("tagIds")), decimal(body.get("price")),
                     str(body.get("tradeType")), integer(body.get("channelId")),
                     AppRequestNumbers.positiveInt(body.get("duration"), "单集时长（秒）"));
-            // 三档授权价格独立保存：任一下发时校验三档齐全，并把 price 同步为最低价
-            BigDecimal priceNonExclusive = decimal(body.get("priceNonExclusive"));
-            BigDecimal priceExclusive = decimal(body.get("priceExclusive"));
-            BigDecimal priceAdaptation = decimal(body.get("priceAdaptation"));
-            if (priceNonExclusive != null || priceExclusive != null || priceAdaptation != null)
+            // 自定义授权定价档位优先：客户端整体提交 licensePrices（含名称/价格/排序）
+            Object licensePricesRaw = body.get("licensePrices");
+            if (licensePricesRaw instanceof List<?> rawList)
             {
-                userWorkService.updateWorkPricing(userId, workId,
-                        priceNonExclusive, priceExclusive, priceAdaptation);
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> tiers = (List<Map<String, Object>>) rawList;
+                userWorkService.updateWorkLicensePrices(userId, workId, tiers);
+            }
+            else
+            {
+                // 兼容旧客户端：三档授权价格任一下发时保存，未下发的档位保持原值
+                BigDecimal priceNonExclusive = decimal(body.get("priceNonExclusive"));
+                BigDecimal priceExclusive = decimal(body.get("priceExclusive"));
+                BigDecimal priceAdaptation = decimal(body.get("priceAdaptation"));
+                if (priceNonExclusive != null || priceExclusive != null || priceAdaptation != null)
+                {
+                    userWorkService.updateWorkPricing(userId, workId,
+                            priceNonExclusive, priceExclusive, priceAdaptation);
+                }
             }
             return AppApiResponse.ok();
         }

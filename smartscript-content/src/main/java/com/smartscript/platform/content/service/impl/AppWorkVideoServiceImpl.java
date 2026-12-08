@@ -117,6 +117,16 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
     }
 
     @Override
+    public List<Map<String, Object>> listPublishedVideos(Long workId)
+    {
+        if (workId == null)
+        {
+            return new ArrayList<>();
+        }
+        return videoMapper.selectPublishedVideos(workId);
+    }
+
+    @Override
     public List<Map<String, Object>> listGenerationRecords(Long ownerId, Long workId)
     {
         requireOwnWork(ownerId, workId);

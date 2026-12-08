@@ -17,6 +17,7 @@ import com.smartscript.platform.content.domain.SysWork;
 import com.smartscript.platform.content.domain.SysTag;
 import com.smartscript.platform.content.domain.SysWorkChapter;
 import com.smartscript.platform.content.domain.SysWorkReviewRecord;
+import com.smartscript.platform.content.domain.WorkLicensePrice;
 import com.smartscript.platform.content.exception.AiServiceUnavailableException;
 import com.smartscript.platform.content.mapper.AppAiWriteRecordMapper;
 import com.smartscript.platform.content.mapper.SysContentWorkMapper;
@@ -86,6 +87,10 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
     @Autowired(required = false)
     private ApplicationEventPublisher eventPublisher;
 
+    /** 作品授权定价档位（可选注入：单元测试直接构造服务时不提供该 Bean）。 */
+    @Autowired(required = false)
+    private com.smartscript.platform.content.mapper.WorkLicensePriceMapper licensePriceMapper;
+
     public AppUserWorkServiceImpl(SysContentWorkMapper workMapper,
             SysWorkChapterMapper chapterMapper,
             SysWorkReviewRecordMapper reviewRecordMapper,
@@ -115,6 +120,8 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
     public Map<String, Object> getWorkDetail(Long userId, Long workId, boolean includeChapterContent, Long editorChapterId)
     {
         SysWork work = requireOwnWork(userId, workId);
+        // 作者自定义定价档位：优先读档位表，旧数据回落 sys_work 三列
+        work.setLicensePrices(resolveLicensePrices(work));
         List<SysWorkChapter> chapters;
         if (editorChapterId != null)
         {
@@ -283,41 +290,224 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
     {
         SysWork work = requireOwnWork(userId, workId);
         requireEditable(workId, userId);
+        requireRegisteredCopyright(work);
+        // 旧接口只改三档内置价格：保留作者已有自定义档位与自定义名称，未下发的档位保持原值
+        List<WorkLicensePrice> tiers = new java.util.ArrayList<>(resolveLicensePrices(work));
+        upsertBuiltinTier(tiers, WorkLicensePrice.KEY_NON_EXCLUSIVE, "非独家授权", priceNonExclusive);
+        upsertBuiltinTier(tiers, WorkLicensePrice.KEY_EXCLUSIVE, "独家授权", priceExclusive);
+        upsertBuiltinTier(tiers, WorkLicensePrice.KEY_ADAPTATION, "改编授权", priceAdaptation);
+        if (tiers.isEmpty())
+        {
+            throw new IllegalArgumentException("请至少填写一种授权方式的价格");
+        }
+        saveLicensePriceTiers(userId, workId, tiers);
+    }
+
+    @Override
+    @Transactional
+    public void updateWorkLicensePrices(Long userId, Long workId, List<Map<String, Object>> tiers)
+    {
+        SysWork work = requireOwnWork(userId, workId);
+        requireEditable(workId, userId);
+        requireRegisteredCopyright(work);
+        saveLicensePriceTiers(userId, workId, normalizeLicensePrices(tiers));
+    }
+
+    private static void requireRegisteredCopyright(SysWork work)
+    {
         // 多合作方式定价仅确权作品可用；未确权作品走单一价格直接售卖（updateWorkBase 的 price 字段）
         if (!"registered".equals(work.getCopyrightRegistrationStatus()))
         {
             throw new IllegalArgumentException("该作品尚未完成版权登记发证，只能设置单一价格");
         }
-        // 交易类型字典化后，定价档位不再固定三档：只校验并保存调用方实际下发的档位，
-        // 未下发的档位保持原值（mapper 按非空字段更新）。
-        List<BigDecimal> prices = new java.util.ArrayList<>();
-        for (BigDecimal value : List.of(priceNonExclusive, priceExclusive, priceAdaptation))
+    }
+
+    /**
+     * 全量覆盖作者自定义定价档位。
+     *
+     * 内置三档 key 固定（历史列同步依赖它们），新增档位 key 以 c 开头；
+     * 客户端未带 key 的新档位在此生成，前端再次保存时会原样带回。
+     */
+    private List<WorkLicensePrice> normalizeLicensePrices(List<Map<String, Object>> raw)
+    {
+        if (raw == null || raw.isEmpty())
         {
-            if (value == null)
-            {
-                continue;
-            }
-            if (value.signum() < 0 || value.scale() > 2
-                    || value.compareTo(new BigDecimal("9999999999.99")) > 0)
-            {
-                throw new IllegalArgumentException("授权价格须为 0 到 9999999999.99，最多两位小数");
-            }
-            prices.add(value);
+            throw new IllegalArgumentException("请至少添加一种授权方式");
         }
-        if (prices.isEmpty())
+        if (raw.size() > 10)
         {
-            throw new IllegalArgumentException("请至少填写一种授权方式的价格");
+            throw new IllegalArgumentException("授权方式最多添加 10 种");
         }
+        List<WorkLicensePrice> tiers = new java.util.ArrayList<>();
+        java.util.Set<String> names = new java.util.HashSet<>();
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        int sort = 1;
+        for (Map<String, Object> item : raw)
+        {
+            if (item == null)
+            {
+                throw new IllegalArgumentException("授权方式数据不完整");
+            }
+            String name = item.get("licenseName") == null ? "" : String.valueOf(item.get("licenseName")).trim();
+            if (name.isEmpty())
+            {
+                throw new IllegalArgumentException("请填写授权方式名称");
+            }
+            if (name.length() > 20)
+            {
+                throw new IllegalArgumentException("授权方式名称最多 20 个字符");
+            }
+            if (!names.add(name))
+            {
+                throw new IllegalArgumentException("授权方式名称不能重复：" + name);
+            }
+            BigDecimal price = toBigDecimal(item.get("price"));
+            if (price == null)
+            {
+                throw new IllegalArgumentException("请填写「" + name + "」的价格");
+            }
+            validatePrice(price, name);
+            String key = item.get("licenseKey") == null ? "" : String.valueOf(item.get("licenseKey")).trim();
+            if (!isBuiltinLicenseKey(key) && !key.matches("^c[0-9A-Za-z_-]{1,30}$"))
+            {
+                key = generateLicenseKey(keys, sort);
+            }
+            if (!keys.add(key))
+            {
+                throw new IllegalArgumentException("授权方式标识重复，请刷新后重试");
+            }
+            tiers.add(new WorkLicensePrice(key, name, price, sort++));
+        }
+        return tiers;
+    }
+
+    private static void upsertBuiltinTier(List<WorkLicensePrice> tiers, String key, String defaultName, BigDecimal price)
+    {
+        if (price == null)
+        {
+            return;
+        }
+        validatePrice(price, defaultName);
+        for (WorkLicensePrice tier : tiers)
+        {
+            if (key.equals(tier.getLicenseKey()))
+            {
+                tier.setPrice(price);
+                return;
+            }
+        }
+        tiers.add(new WorkLicensePrice(key, defaultName, price, tiers.size() + 1));
+    }
+
+    private static void validatePrice(BigDecimal price, String name)
+    {
+        if (price.signum() < 0 || price.scale() > 2
+                || price.compareTo(new BigDecimal("9999999999.99")) > 0)
+        {
+            throw new IllegalArgumentException("「" + name + "」价格须为 0 到 9999999999.99，最多两位小数");
+        }
+    }
+
+    private static BigDecimal toBigDecimal(Object value)
+    {
+        if (value == null)
+        {
+            return null;
+        }
+        if (value instanceof BigDecimal decimal)
+        {
+            return decimal;
+        }
+        if (value instanceof Number number)
+        {
+            return new BigDecimal(number.toString());
+        }
+        String text = String.valueOf(value).trim();
+        if (text.isEmpty())
+        {
+            return null;
+        }
+        try
+        {
+            return new BigDecimal(text);
+        }
+        catch (NumberFormatException e)
+        {
+            throw new IllegalArgumentException("价格格式不正确");
+        }
+    }
+
+    private static boolean isBuiltinLicenseKey(String key)
+    {
+        return WorkLicensePrice.KEY_NON_EXCLUSIVE.equals(key)
+                || WorkLicensePrice.KEY_EXCLUSIVE.equals(key)
+                || WorkLicensePrice.KEY_ADAPTATION.equals(key);
+    }
+
+    private static String generateLicenseKey(java.util.Set<String> used, int sort)
+    {
+        int seq = sort;
+        String key;
+        do
+        {
+            key = "c" + Long.toString(System.currentTimeMillis(), 36) + seq;
+            seq++;
+        }
+        while (used.contains(key));
+        return key;
+    }
+
+    private static BigDecimal tierPrice(List<WorkLicensePrice> tiers, String key)
+    {
+        for (WorkLicensePrice tier : tiers)
+        {
+            if (key.equals(tier.getLicenseKey()))
+            {
+                return tier.getPrice();
+            }
+        }
+        return null;
+    }
+
+    private void saveLicensePriceTiers(Long userId, Long workId, List<WorkLicensePrice> tiers)
+    {
+        if (licensePriceMapper == null)
+        {
+            throw new IllegalStateException("授权定价存储未初始化");
+        }
+        for (int i = 0; i < tiers.size(); i++)
+        {
+            WorkLicensePrice tier = tiers.get(i);
+            tier.setWorkId(workId);
+            tier.setSort(i + 1);
+        }
+        BigDecimal minPrice = tiers.stream().map(WorkLicensePrice::getPrice).min(BigDecimal::compareTo).orElse(null);
         SysWork update = new SysWork();
         update.setWorkId(workId);
-        update.setPriceNonExclusive(priceNonExclusive);
-        update.setPriceExclusive(priceExclusive);
-        update.setPriceAdaptation(priceAdaptation);
-        // 兼容列表/榜单/旧详情：主价格取本次下发档位的最低价；未下发时保留库内原值。
-        update.setPrice(prices.size() == 3 ? priceNonExclusive.min(priceExclusive).min(priceAdaptation) : prices.stream().min(BigDecimal::compareTo).orElse(null));
+        // 内置档位同步回历史列（含显式置空），保证旧接口/旧客户端读到同一份价格
+        update.setPriceNonExclusive(tierPrice(tiers, WorkLicensePrice.KEY_NON_EXCLUSIVE));
+        update.setPriceExclusive(tierPrice(tiers, WorkLicensePrice.KEY_EXCLUSIVE));
+        update.setPriceAdaptation(tierPrice(tiers, WorkLicensePrice.KEY_ADAPTATION));
+        // 兼容列表/榜单/旧详情：主价格取全部档位最低价
+        update.setPrice(minPrice);
         update.setUpdateBy(String.valueOf(userId));
-        update.setUpdateTime(new Date());
-        workMapper.updateWorkBaseInfo(update);
+        workMapper.updateWorkTierColumns(update);
+        licensePriceMapper.deleteByWorkId(workId);
+        licensePriceMapper.batchInsert(tiers);
+    }
+
+    /** 优先读档位表；旧数据（迁移前/未写入档位表）回落 sys_work 三列。 */
+    private List<WorkLicensePrice> resolveLicensePrices(SysWork work)
+    {
+        if (licensePriceMapper != null && work.getWorkId() != null)
+        {
+            List<WorkLicensePrice> rows = licensePriceMapper.selectByWorkId(work.getWorkId());
+            if (rows != null && !rows.isEmpty())
+            {
+                return new java.util.ArrayList<>(rows);
+            }
+        }
+        return WorkLicensePrice.builtinTiers(work.getPriceNonExclusive(), work.getPriceExclusive(), work.getPriceAdaptation());
     }
 
     /**
