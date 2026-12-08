@@ -153,9 +153,9 @@ public class AiImageService
     private int consumePoints(Long userId)
     {
         int rows = jdbcTemplate.update(
-                "UPDATE sys_points_account SET balance = balance - ?, last_update_date = NOW() "
-                        + "WHERE user_id = ? AND balance >= ?",
-                POINTS_PER_IMAGE, userId, POINTS_PER_IMAGE);
+                "UPDATE sys_points_account SET balance = balance - ?, total_spent = total_spent + ?, "
+                        + "last_update_date = NOW() WHERE user_id = ? AND balance >= ?",
+                POINTS_PER_IMAGE, POINTS_PER_IMAGE, userId, POINTS_PER_IMAGE);
         if (rows == 0)
         {
             throw new AiQuotaInsufficientException("积分不足，本次生图需要 " + POINTS_PER_IMAGE + " 积分");
