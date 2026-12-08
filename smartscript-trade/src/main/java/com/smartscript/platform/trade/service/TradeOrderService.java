@@ -255,14 +255,6 @@ public class TradeOrderService
         {
             throw new IllegalArgumentException("不能购买自己的作品");
         }
-        if (work.getTradeEnabled() == null || work.getTradeEnabled() != 1)
-        {
-            throw new IllegalArgumentException("该作品未开启交易");
-        }
-        if (work.getIsFree() != null && work.getIsFree() == 1)
-        {
-            throw new IllegalArgumentException("免费作品无需购买");
-        }
         boolean copyrighted = copyrightMapper.hasCertificatedCopyright(workId);
         // 无版权＝单一标价直售：授权类型无意义，服务端忽略入参按 price 建单；
         // 有版权按作者配置的档位取价（历史作品未落档位表时回落 sys_work 三列）。
