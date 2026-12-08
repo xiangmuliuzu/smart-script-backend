@@ -204,12 +204,31 @@ public class TradeOrderService
         return order;
     }
 
-    /** 直购允许的授权类型（与作品三档定价一一对应）。 */
+    /** 历史作品（未落档位表）直购允许的授权类型，与 sys_work 三列定价一一对应。 */
     private static final List<String> DIRECT_LICENSE_TYPES = List.of("non_exclusive", "exclusive", "adaptation");
+
+    /** 作者配置的授权档位（sys_work_license_price）。 */
+    private record LicenseTier(String key, String name, BigDecimal price)
+    {
+    }
+
+    /** 作品当前生效的授权档位：作者自定义档位优先，未落表的历史作品为空。 */
+    private List<LicenseTier> licenseTiers(Long workId)
+    {
+        return jdbc.queryForList(
+                "SELECT license_key, license_name, price FROM sys_work_license_price "
+                        + "WHERE work_id = ? ORDER BY sort, id",
+                workId).stream()
+                .map(row -> new LicenseTier(
+                        String.valueOf(row.get("license_key")),
+                        row.get("license_name") == null ? null : String.valueOf(row.get("license_name")),
+                        row.get("price") == null ? null : new BigDecimal(String.valueOf(row.get("price")))))
+                .toList();
+    }
 
     /**
      * 按标价直接购买：不经询盘/报价，服务端建单（金额不信任客户端）。
-     * 已确权作品按三档授权标价取价（licenseType 必填）；无版权作品单一标价直售，
+     * 已确权作品按作者配置的授权档位标价取价（licenseType 必填）；无版权作品单一标价直售，
      * 忽略 licenseType、订单不落授权类型。
      * 幂等：同一买家 + 作品 + 授权类型的非取消订单已存在则直接返回该单。
      * 版权分流与 {@link #generateOrderFromInquiry} 一致：有版权 confirmed + 自动合同；无版权直达 paying。
@@ -246,12 +265,9 @@ public class TradeOrderService
         }
         boolean copyrighted = copyrightMapper.hasCertificatedCopyright(workId);
         // 无版权＝单一标价直售：授权类型无意义，服务端忽略入参按 price 建单；
-        // 有版权才走三档取价（历史作品未配三档时回落单一价）。
-        if (copyrighted && !DIRECT_LICENSE_TYPES.contains(license))
-        {
-            throw new IllegalArgumentException("授权类型不正确，请重新选择");
-        }
+        // 有版权按作者配置的档位取价（历史作品未落档位表时回落 sys_work 三列）。
         BigDecimal total;
+        String licenseName = null;
         if (!copyrighted)
         {
             license = "";
@@ -259,13 +275,31 @@ public class TradeOrderService
         }
         else
         {
-            BigDecimal tier = switch (license)
+            List<LicenseTier> tiers = licenseTiers(workId);
+            if (!tiers.isEmpty())
             {
-                case "non_exclusive" -> work.getPriceNonExclusive();
-                case "exclusive" -> work.getPriceExclusive();
-                default -> work.getPriceAdaptation();
-            };
-            total = tier != null ? tier : work.getPrice();
+                final String wanted = license;
+                LicenseTier tier = tiers.stream()
+                        .filter(item -> item.key().equals(wanted))
+                        .findFirst()
+                        .orElseThrow(() -> new IllegalArgumentException("授权类型不正确，请重新选择"));
+                licenseName = tier.name();
+                total = tier.price();
+            }
+            else
+            {
+                if (!DIRECT_LICENSE_TYPES.contains(license))
+                {
+                    throw new IllegalArgumentException("授权类型不正确，请重新选择");
+                }
+                BigDecimal tier = switch (license)
+                {
+                    case "non_exclusive" -> work.getPriceNonExclusive();
+                    case "exclusive" -> work.getPriceExclusive();
+                    default -> work.getPriceAdaptation();
+                };
+                total = tier != null ? tier : work.getPrice();
+            }
         }
         if (total == null || total.compareTo(BigDecimal.ZERO) <= 0)
         {
@@ -302,7 +336,7 @@ public class TradeOrderService
         log.setOperatorId(buyerId);
         log.setOperatorRole("buyer");
         log.setRemark(copyrighted
-                ? "按标价直接购买（" + licenseLabel(license) + "）"
+                ? "按标价直接购买（" + (licenseName != null ? licenseName : licenseLabel(license)) + "）"
                 : "按标价直接购买（无版权直售，单一标价）；跳过合同，成单即进入付款");
         log.setCreateBy(safeGetOperatorName());
         log.setCreateTime(new Date());
