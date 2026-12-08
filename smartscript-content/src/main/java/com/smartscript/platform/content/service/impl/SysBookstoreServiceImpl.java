@@ -9,10 +9,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.ruoyi.common.exception.ServiceException;
 import com.smartscript.platform.content.domain.SysWork;
+import com.smartscript.platform.content.domain.WorkLicensePrice;
 import com.smartscript.platform.content.dto.AppWorkTagDto;
 import com.smartscript.platform.content.mapper.SysContentWorkMapper;
 import com.smartscript.platform.content.mapper.SysTagMapper;
+import com.smartscript.platform.content.mapper.WorkLicensePriceMapper;
 import com.smartscript.platform.content.service.ISysBookstoreService;
+import com.smartscript.platform.content.util.WorkShelfPricingGuard;
 
 /**
  * 书城作品管理 服务层处理
@@ -33,6 +36,24 @@ public class SysBookstoreServiceImpl implements ISysBookstoreService
 
     @Autowired
     private SysTagMapper tagMapper;
+
+    @Autowired(required = false)
+    private WorkLicensePriceMapper licensePriceMapper;
+
+    /** 上架校验用档位：优先读 sys_work_license_price，旧数据回落 sys_work 三列。 */
+    private List<WorkLicensePrice> resolveLicensePrices(SysWork work)
+    {
+        if (licensePriceMapper != null && work.getWorkId() != null)
+        {
+            List<WorkLicensePrice> rows = licensePriceMapper.selectByWorkId(work.getWorkId());
+            if (rows != null && !rows.isEmpty())
+            {
+                return rows;
+            }
+        }
+        return WorkLicensePrice.builtinTiers(work.getPriceNonExclusive(), work.getPriceExclusive(),
+                work.getPriceAdaptation());
+    }
 
     @Override
     public List<SysWork> selectBookstoreList(SysWork query)
@@ -80,6 +101,23 @@ public class SysBookstoreServiceImpl implements ISysBookstoreService
     @Override
     public int updateWorkStatus(SysWork work)
     {
+        // 上架前置：定价不完整的作品对读者不可交易，禁止管理端直接上架
+        if ("on_shelf".equals(work.getStatus()))
+        {
+            SysWork db = workMapper.selectWorkById(work.getWorkId());
+            if (db == null)
+            {
+                throw new ServiceException("作品不存在");
+            }
+            try
+            {
+                WorkShelfPricingGuard.requirePublishable(db, resolveLicensePrices(db));
+            }
+            catch (IllegalArgumentException e)
+            {
+                throw new ServiceException(e.getMessage());
+            }
+        }
         // 防御性裁剪：只放行 status
         SysWork update = new SysWork();
         update.setWorkId(work.getWorkId());

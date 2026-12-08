@@ -69,6 +69,8 @@ class AppUserWorkServiceTest
         work.setAuthorId(OWNER);
         work.setStatus("on_shelf");
         work.setTitle("测试作品");
+        // 上架定价前置：默认给一个有效标价，让既有用例聚焦在审核/权限分支
+        work.setPrice(new java.math.BigDecimal("99"));
         return work;
     }
 
@@ -732,6 +734,54 @@ class AppUserWorkServiceTest
 
         assertThrows(IllegalArgumentException.class, () -> service.changeShelfStatus(OWNER, WORK_ID, "draft"));
         verify(workMapper, never()).updateWorkStatus(any());
+    }
+
+    @Test
+    @DisplayName("上架：未登记版权且无标价 → IllegalArgumentException 且不写库")
+    void changeShelfStatusOnShelfBlockedWithoutBasePrice()
+    {
+        SysWork work = workOf();
+        work.setPrice(null);
+        when(workMapper.selectWorkById(WORK_ID)).thenReturn(work);
+        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("approved")));
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service.changeShelfStatus(OWNER, WORK_ID, "on_shelf"));
+        assertEquals("该作品尚未登记版权，上架前请先设置标价", error.getMessage());
+        verify(workMapper, never()).updateWorkStatus(any());
+    }
+
+    @Test
+    @DisplayName("上架：已登记版权但合作方式标价为 0 → IllegalArgumentException 且不写库")
+    void changeShelfStatusOnShelfBlockedWhenTierPriceMissing()
+    {
+        SysWork work = workOf();
+        work.setCopyrightRegistrationStatus("registered");
+        work.setPriceNonExclusive(java.math.BigDecimal.ZERO);
+        work.setPriceExclusive(new java.math.BigDecimal("899"));
+        when(workMapper.selectWorkById(WORK_ID)).thenReturn(work);
+        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("approved")));
+
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> service.changeShelfStatus(OWNER, WORK_ID, "on_shelf"));
+        assertEquals("已登记版权的作品上架前须设置「非独家授权」的标价", error.getMessage());
+        verify(workMapper, never()).updateWorkStatus(any());
+    }
+
+    @Test
+    @DisplayName("上架：已登记版权且合作方式标价齐全 → 写入 on_shelf")
+    void changeShelfStatusOnShelfAllowedWhenTiersPriced()
+    {
+        SysWork work = workOf();
+        work.setCopyrightRegistrationStatus("registered");
+        work.setPriceNonExclusive(new java.math.BigDecimal("499"));
+        work.setPriceExclusive(new java.math.BigDecimal("899"));
+        when(workMapper.selectWorkById(WORK_ID)).thenReturn(work);
+        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("approved")));
+
+        service.changeShelfStatus(OWNER, WORK_ID, "on_shelf");
+
+        verify(workMapper).updateWorkStatus(argThat(w -> "on_shelf".equals(w.getStatus())));
     }
 
     @Test

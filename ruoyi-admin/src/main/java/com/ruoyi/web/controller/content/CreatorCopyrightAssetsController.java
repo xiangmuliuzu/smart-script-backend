@@ -143,7 +143,16 @@ public class CreatorCopyrightAssetsController
         {
             updateBy = String.valueOf(userId);
         }
-        int rows = workService.updateCopyrightAssetStatus(workId, status, updateBy, userId);
+        int rows;
+        try
+        {
+            rows = workService.updateCopyrightAssetStatus(workId, status, updateBy, userId);
+        }
+        catch (IllegalArgumentException e)
+        {
+            // 定价不完整等业务校验失败，按 App 信封回 400 文案
+            return AppApiResponse.fail(CODE_BAD_REQUEST, e.getMessage());
+        }
         if (rows <= 0)
         {
             return AppApiResponse.fail(CODE_BAD_REQUEST, "资产不存在、已删除或状态未变化");

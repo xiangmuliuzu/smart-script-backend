@@ -26,6 +26,7 @@ import com.smartscript.platform.content.mapper.SysWorkChapterMapper;
 import com.smartscript.platform.content.mapper.SysWorkReviewRecordMapper;
 import com.smartscript.platform.content.service.IAppUserWorkService;
 import com.smartscript.platform.content.util.ChapterTrialAccess;
+import com.smartscript.platform.content.util.WorkShelfPricingGuard;
 import com.smartscript.platform.content.util.WorkStatusDeriver;
 import com.smartscript.platform.review.event.WorkPublishedEvent;
 import com.smartscript.platform.review.service.AiReviewService;
@@ -1160,6 +1161,8 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
             {
                 throw new IllegalStateException("作品尚未通过审核，不能上架");
             }
+            // 定价前置：未确权要有单一标价，已确权要把已配置的合作方式标价填齐
+            WorkShelfPricingGuard.requirePublishable(work, resolveLicensePrices(work));
         }
 
         // 下架只降低可见性（作者申请下架），无前置条件，也不改审核记录 → 可自助重新上架、免重审

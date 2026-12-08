@@ -17,6 +17,8 @@ import com.smartscript.platform.content.mapper.SysWorkChapterMapper;
 import com.smartscript.platform.content.mapper.SysContentWorkMapper;
 import com.smartscript.platform.content.mapper.WorkLicensePriceMapper;
 import com.smartscript.platform.content.service.ISysWorkService;
+import com.smartscript.platform.content.util.WorkShelfPricingGuard;
+import com.smartscript.platform.content.util.WorkStatusDeriver;
 
 /**
  * 作品（只读） 服务层处理
@@ -65,11 +67,13 @@ public class SysWorkServiceImpl implements ISysWorkService
     /** 管理端详情展示作者的授权定价档位：优先读档位表，旧数据回落三列。 */
     private void fillLicensePrices(SysWork work)
     {
-        if (licensePriceMapper == null || work.getWorkId() == null)
+        if (work.getWorkId() == null)
         {
             return;
         }
-        List<WorkLicensePrice> tiers = licensePriceMapper.selectByWorkId(work.getWorkId());
+        List<WorkLicensePrice> tiers = licensePriceMapper == null
+                ? List.of()
+                : licensePriceMapper.selectByWorkId(work.getWorkId());
         work.setLicensePrices(tiers != null && !tiers.isEmpty()
                 ? tiers
                 : WorkLicensePrice.builtinTiers(work.getPriceNonExclusive(), work.getPriceExclusive(),
@@ -132,6 +136,17 @@ public class SysWorkServiceImpl implements ISysWorkService
     @Override
     public int updateCopyrightAssetStatus(Long workId, String status, String updateBy, Long authorId)
     {
+        // 上架前置：与作者自助上架同一套定价校验，避免管理端/PC 绕过限制
+        if (WorkStatusDeriver.ON_SHELF.equals(status))
+        {
+            SysWork work = workMapper.selectWorkById(workId);
+            if (work == null)
+            {
+                throw new IllegalArgumentException("作品不存在，不能上架");
+            }
+            fillLicensePrices(work);
+            WorkShelfPricingGuard.requirePublishable(work, work.getLicensePrices());
+        }
         return workMapper.updateCopyrightAssetStatus(workId, status, updateBy, authorId);
     }
 }
