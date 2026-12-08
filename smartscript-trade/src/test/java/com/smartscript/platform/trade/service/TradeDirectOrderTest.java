@@ -163,21 +163,16 @@ class TradeDirectOrderTest
     }
 
     @Test
-    @DisplayName("未开启交易/免费作品被拒")
-    void notTradeableRejected()
+    @DisplayName("交易开关与免费标记均不再拦截直购，按档位标价成单")
+    void tradeSwitchAndFreeFlagIgnored()
     {
         SysWork off = tieredWork();
         off.setTradeEnabled(0);
+        off.setIsFree(1);
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(off);
-        assertThrows(IllegalArgumentException.class,
-                () -> orderService.createDirectOrder(WORK_ID, "exclusive", BUYER_ID));
-
-        SysWork free = tieredWork();
-        free.setTradeEnabled(1);
-        free.setIsFree(1);
-        when(workMapper.selectWorkById(WORK_ID)).thenReturn(free);
-        assertThrows(IllegalArgumentException.class,
-                () -> orderService.createDirectOrder(WORK_ID, "exclusive", BUYER_ID));
+        when(copyrightMapper.hasCertificatedCopyright(WORK_ID)).thenReturn(true);
+        assertEquals(new BigDecimal("12000.00"),
+                orderService.createDirectOrder(WORK_ID, "exclusive", BUYER_ID).getTotalAmount());
     }
 
     @Test
