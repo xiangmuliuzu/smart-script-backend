@@ -41,11 +41,4 @@
         ORDER BY m.perms
     </select>
 
-    <select id="selectAuthorCapabilityEnabled" resultType="java.lang.Boolean">
-        SELECT uac.enabled
-        FROM user_author_capability uac
-        WHERE uac.user_id = #{userId}
-        LIMIT 1
-    </select>
-
 </mapper>

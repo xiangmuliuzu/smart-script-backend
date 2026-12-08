@@ -97,7 +97,7 @@ class ContentModuleBoundaryTest
         // 下游不得直接操作 A 的认证表、Token 表、实名材料表（规格 §10）
         String[] forbidden = {
                 "app_sms_code", "app_refresh_session", "app_user_consent", "app_user_oauth",
-                "user_real_name_auth", "user_phone_change_log", "user_author_capability",
+                "user_real_name_auth", "user_phone_change_log",
                 "sys_user_role", "sys_role_menu", "mapper/user/"
         };
         for (String file : sourceFiles())

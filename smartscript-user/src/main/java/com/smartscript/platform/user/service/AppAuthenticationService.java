@@ -423,7 +423,6 @@ public class AppAuthenticationService
         Long userId = user.getUserId();
         dto.setRoles(identityMapper.selectRoleCodes(userId).toArray(new String[0]));
         dto.setPermissions(identityMapper.selectPermissionCodes(userId).toArray(new String[0]));
-        dto.setAuthorCapability(Boolean.TRUE.equals(identityMapper.selectAuthorCapabilityEnabled(userId)));
         String realNameStatus = userMapper.selectRealNameStatus(userId);
         dto.setRealNameStatus(realNameStatus == null ? IdentityContext.REAL_NAME_NOT_SUBMITTED : realNameStatus);
         dto.setHasPassword(user.getPassword() != null && !user.getPassword().isBlank());

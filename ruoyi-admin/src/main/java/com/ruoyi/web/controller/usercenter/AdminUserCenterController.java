@@ -31,14 +31,10 @@ import com.smartscript.platform.user.domain.admin.AdminFeedback;
 import com.smartscript.platform.user.domain.admin.AdminNotification;
 import com.smartscript.platform.user.domain.admin.AppUserDetail;
 import com.smartscript.platform.user.domain.admin.AppUserSummary;
-import com.smartscript.platform.user.domain.admin.AuthorCapability;
-import com.smartscript.platform.user.domain.admin.CreatorApplication;
 import com.smartscript.platform.user.domain.admin.GrantableRole;
 import com.smartscript.platform.user.domain.admin.RealNameApplication;
 import com.smartscript.platform.user.exception.AppAdminException;
 import com.smartscript.platform.user.service.AppUserAdminService;
-import com.smartscript.platform.user.service.AuthorCapabilityService;
-import com.smartscript.platform.user.service.CreatorApplicationReviewService;
 import com.smartscript.platform.user.service.MaterialAccessLinkService;
 import com.smartscript.platform.user.service.MaterialAccessTokenService;
 import com.smartscript.platform.user.service.MaterialGateway;
@@ -67,7 +63,7 @@ import com.smartscript.platform.user.service.UserNotificationAdminService;
  *   - 全部写接口在业务读取前先把请求体收敛为契约字段白名单（{@link AdminAuditParamProjection}）：
  *     白名单外的键（含未知敏感键）与嵌套结构一律丢弃，因此它们结构上不可能进入日志——
  *     这是 H9-LOG-02 的系统性收敛，excludeParamNames 保留为第二道防线。
- *   - 创作者审核响应体会回带 rejectReason，故该接口 isSaveResponseData = false，
+ *   - 实名审核响应体会回带 rejectReason，故该接口 isSaveResponseData = false，
  *     避免已从 oper_param 排除的驳回原因经 json_result 回流进同一日志行（H9-LOG-01）。
  *   - 消息创建的 title/content 是自由文本正文，同样声明排除（H10-REV-02）：
  *     正文已存业务表，日志保留 requestId/type/userIds 足以还原操作，无需重复正文。
@@ -77,12 +73,10 @@ import com.smartscript.platform.user.service.UserNotificationAdminService;
  *     `type` 仅保留契约枚举值、整数数组 `userIds` 仅保留数字元素，其余取值也一律指纹。
  *     日志只记 fp:… ，服务层仍取原值，故幂等与业务结果不变、审计仍可凭指纹关联。
  *   - 其余写接口的非枚举字段同口径收敛（第 14 批，H-07 值级残余）：用户状态 `status`、
- *     创作者审核 `decision`/`expectedStatus`、反馈处理 `action`/`expectedStatus`、作者能力
- *     `enabled` 在业务读取后按值级默认拒绝重写日志投影（见
- *     {@link AdminAuditParamProjection#sanitizeStatusChangeLog} 等四个方法）——
+ *     实名审核 `decision`/`expectedStatus`、反馈处理 `action`/`expectedStatus`
+ *     在业务读取后按值级默认拒绝重写日志投影（见
+ *     {@link AdminAuditParamProjection#sanitizeStatusChangeLog} 等三个方法）——
  *     契约枚举/布尔保持可读，其余取值一律不可逆指纹，服务层仍取原值。
- *     另按契约 §5.3 在业务写入前严格校验 `enabled` 类型（H14-REV-02）：非布尔取值
- *     返回 400，不再被 {@code Boolean.parseBoolean} 静默解析为 false 关闭有效用户能力。
  *   - A4 写接口的输入一律在 JSON 请求体；查询参数不是契约输入，且会被 LogAspect 原样记入
  *     oper_param，故由 {@code AdminWriteQueryParamFilter} 对非 GET 的管理域请求屏蔽（H13-REV-02）。
  */
@@ -92,8 +86,6 @@ public class AdminUserCenterController extends BaseController
 {
     private final AppUserAdminService appUserAdminService;
     private final RealNameReviewService realNameReviewService;
-    private final CreatorApplicationReviewService creatorApplicationReviewService;
-    private final AuthorCapabilityService authorCapabilityService;
     private final UserNotificationAdminService notificationService;
     private final UserFeedbackAdminService feedbackService;
     private final MaterialAccessTokenService materialTokenService;
@@ -102,8 +94,6 @@ public class AdminUserCenterController extends BaseController
 
     public AdminUserCenterController(AppUserAdminService appUserAdminService,
             RealNameReviewService realNameReviewService,
-            CreatorApplicationReviewService creatorApplicationReviewService,
-            AuthorCapabilityService authorCapabilityService,
             UserNotificationAdminService notificationService,
             UserFeedbackAdminService feedbackService,
             MaterialAccessTokenService materialTokenService,
@@ -112,8 +102,6 @@ public class AdminUserCenterController extends BaseController
     {
         this.appUserAdminService = appUserAdminService;
         this.realNameReviewService = realNameReviewService;
-        this.creatorApplicationReviewService = creatorApplicationReviewService;
-        this.authorCapabilityService = authorCapabilityService;
         this.notificationService = notificationService;
         this.feedbackService = feedbackService;
         this.materialTokenService = materialTokenService;
@@ -339,96 +327,12 @@ public class AdminUserCenterController extends BaseController
     @PutMapping("/real-name-applications/{applicationId}/decision")
     public AjaxResult decideRealName(@PathVariable Long applicationId, @RequestBody Map<String, Object> body)
     {
-        AdminAuditParamProjection.retain(body, AdminAuditParamProjection.CREATOR_APPLY_DECISION);
+        AdminAuditParamProjection.retain(body, AdminAuditParamProjection.REAL_NAME_DECISION);
         String decision = str(body.get("decision"));
         String reason = str(body.get("rejectReason"));
         String expected = str(body.get("expectedStatus"));
-        AdminAuditParamProjection.sanitizeCreatorApplyDecisionLog(body);
+        AdminAuditParamProjection.sanitizeRealNameDecisionLog(body);
         return AjaxResult.success(realNameReviewService.decide(applicationId, decision, reason, SecurityUtils.getUserId(), expected));
-    }
-
-    // ------------------------------------------------------------------
-    // 创作者申请审核
-    // ------------------------------------------------------------------
-
-    @PreAuthorize("@ss.hasPermi('" + AppAdminConstants.PERM_CREATOR_APP_LIST + "')")
-    @GetMapping("/creator-applications")
-    public TableDataInfo listCreatorApplications(@RequestParam Map<String, Object> params)
-    {
-        startPage(params);
-        List<CreatorApplication> rows = creatorApplicationReviewService.page(params);
-        return getDataTable(rows);
-    }
-
-    /**
-     * 创作者申请详情，需要独立的详情权限（契约 §4）。
-     * 响应体含申请人填写的自由文本（申请说明/联系方式），因此禁止记录响应数据。
-     */
-    @PreAuthorize("@ss.hasPermi('" + AppAdminConstants.PERM_CREATOR_APP_QUERY + "')")
-    @Log(title = "创作者申请访问", businessType = BusinessType.OTHER, isSaveResponseData = false)
-    @GetMapping("/creator-applications/{applicationId}")
-    public AjaxResult creatorApplicationDetail(@PathVariable Long applicationId)
-    {
-        CreatorApplication detail = creatorApplicationReviewService.detail(applicationId);
-        return AjaxResult.success(detail);
-    }
-
-    @PreAuthorize("@ss.hasPermi('" + AppAdminConstants.PERM_CREATOR_APP_AUDIT + "')")
-    // 审核响应体会回带 rejectReason，与实名审核同口径禁止记录响应体（H9-LOG-01）。
-    @Log(title = "创作者申请审核", businessType = BusinessType.UPDATE, isSaveResponseData = false,
-         excludeParamNames = { AppAdminAuditParams.REJECT_REASON, AppAdminAuditParams.TOKEN, AppAdminAuditParams.ACCESS_TOKEN,
-             AppAdminAuditParams.REFRESH_TOKEN, AppAdminAuditParams.CODE, AppAdminAuditParams.SMS_CODE,
-             AppAdminAuditParams.CAPTCHA, AppAdminAuditParams.PHONE, AppAdminAuditParams.ID_NUMBER })
-    @PutMapping("/creator-applications/{applicationId}/decision")
-    public AjaxResult decideCreatorApplication(@PathVariable Long applicationId, @RequestBody Map<String, Object> body)
-    {
-        AdminAuditParamProjection.retain(body, AdminAuditParamProjection.CREATOR_APPLY_DECISION);
-        String decision = str(body.get("decision"));
-        String rejectReason = str(body.get("rejectReason"));
-        String expectedStatus = str(body.get("expectedStatus"));
-        // 业务读取后值级默认拒绝：decision/expectedStatus 仅保留契约枚举值，其余取值指纹化。
-        AdminAuditParamProjection.sanitizeCreatorApplyDecisionLog(body);
-        CreatorApplication updated = creatorApplicationReviewService.decide(applicationId, decision, rejectReason,
-                SecurityUtils.getUserId(), SecurityUtils.getUsername(), expectedStatus);
-        return AjaxResult.success(updated);
-    }
-
-    // ------------------------------------------------------------------
-    // 作者能力
-    // ------------------------------------------------------------------
-
-    @PreAuthorize("@ss.hasPermi('" + AppAdminConstants.PERM_CREATOR_LIST + "')")
-    @GetMapping("/author-capabilities")
-    public TableDataInfo listAuthorCapabilities(@RequestParam Map<String, Object> params)
-    {
-        startPage(params);
-        List<AuthorCapability> rows = authorCapabilityService.page(params);
-        return getDataTable(rows);
-    }
-
-    @PreAuthorize("@ss.hasPermi('" + AppAdminConstants.PERM_CREATOR_UPDATE + "')")
-    @Log(title = "作者能力", businessType = BusinessType.UPDATE,
-         excludeParamNames = { AppAdminAuditParams.REASON, AppAdminAuditParams.TOKEN, AppAdminAuditParams.ACCESS_TOKEN,
-             AppAdminAuditParams.REFRESH_TOKEN, AppAdminAuditParams.CODE, AppAdminAuditParams.SMS_CODE,
-             AppAdminAuditParams.CAPTCHA, AppAdminAuditParams.PHONE, AppAdminAuditParams.ID_NUMBER })
-    @PutMapping("/author-capabilities/{userId}")
-    public AjaxResult updateAuthorCapability(@PathVariable Long userId, @RequestBody Map<String, Object> body)
-    {
-        AdminAuditParamProjection.retain(body, AdminAuditParamProjection.AUTHOR_CAPABILITY);
-        // 失败请求同样经 @Log @AfterThrowing 序列化请求体，故先做值级指纹化再校验（H14-REV-02）
-        AdminAuditParamProjection.sanitizeAuthorCapabilityLog(body);
-        // 契约 §5.3：enabled 必须是 JSON 布尔。此前 boolValue 把任何非 "true" 取值（含令牌字符串、
-        // JSON 数字）静默解析为 false 并真实关闭有效用户的作者能力（H14-REV-02）。
-        // H14-REV-02 复核收紧：字符串 "true"/"false"（任意大小写）同样拒绝——维持契约布尔口径，
-        // 若需字符串兼容须先由负责人更新契约（rules.md §2.3/§2.5）；PC 端实际发送 JSON 布尔，不受影响。
-        if (!(body.get(AppAdminAuditParams.ENABLED) instanceof Boolean enabled))
-        {
-            throw AppAdminException.badRequest("请求参数无效");
-        }
-        String reason = str(body.get("reason"));
-        boolean changed = authorCapabilityService.setEnabled(userId, enabled, reason,
-                SecurityUtils.getUserId(), SecurityUtils.getUsername());
-        return resultWithChange(changed);
     }
 
     // ------------------------------------------------------------------

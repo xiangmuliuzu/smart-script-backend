@@ -32,7 +32,6 @@ class AdminMapperSqlTest
     private static final String[] MAPPER_RESOURCES = {
         "mapper/user/AppUserAdminMapper.xml",
         "mapper/user/RealNameAdminMapper.xml",
-        "mapper/user/AuthorCapabilityAdminMapper.xml",
         "mapper/user/AdminNotificationMapper.xml",
         "mapper/user/UserFollowMapper.xml",
         "mapper/user/AdminFeedbackMapper.xml"
@@ -64,8 +63,6 @@ class AdminMapperSqlTest
                 "com.smartscript.platform.user.mapper.AppUserAdminMapper.selectAppUserPage"));
         assertTrue(configuration.hasStatement(
                 "com.smartscript.platform.user.mapper.RealNameAdminMapper.decideIfPending"));
-        assertTrue(configuration.hasStatement(
-                "com.smartscript.platform.user.mapper.AuthorCapabilityAdminMapper.upsertCapability"));
         assertTrue(configuration.hasStatement(
                 "com.smartscript.platform.user.mapper.AdminNotificationMapper.insertReceivers"));
         assertTrue(configuration.hasStatement(
@@ -173,15 +170,6 @@ class AdminMapperSqlTest
         int close = xml.indexOf("</select>", start);
         assertTrue(open > 0 && close > open, "malformed select element: " + statementId);
         return xml.substring(open, close);
-    }
-
-    /** 作者能力 Mapper 不得含任何 sys_user.user_type 写操作（CREATOR-04）。 */
-    @Test
-    void authorCapabilityNeverWritesUserType() throws Exception
-    {
-        String xml = readResource("mapper/user/AuthorCapabilityAdminMapper.xml");
-        assertFalse(xml.contains("UPDATE sys_user"), "must not update sys_user");
-        assertFalse(xml.contains("user_type ="), "must not write user_type");
     }
 
     /** 条件更新必须把 expectedStatus 放进 WHERE，保证并发无丢失更新。 */

@@ -30,8 +30,7 @@
                AND login_time &lt; DATE_SUB(NOW(), INTERVAL 7 DAY)) AS prevActiveUsers,
           (SELECT COUNT(*) FROM sys_copyright_seal WHERE is_deleted = 0 AND review_status = 'pending') AS pendingSeals,
           (SELECT COUNT(*) FROM sys_withdraw_apply WHERE status = 'pending') AS pendingWithdraws,
-          (SELECT COUNT(*) FROM user_real_name_auth WHERE status = 'PENDING') AS pendingUsers,
-          (SELECT COUNT(*) FROM user_creator_application WHERE status = 'PENDING') AS pendingCreators
+          (SELECT COUNT(*) FROM user_real_name_auth WHERE status = 'PENDING') AS pendingUsers
     </select>
 
     <!-- 作品状态分布 -->
@@ -46,7 +45,10 @@
     <select id="selectBusinessOverviewRow" resultType="java.util.Map">
         SELECT
           (SELECT COUNT(*) FROM sys_user WHERE del_flag = 0 AND user_type = '01') AS buyers,
-          (SELECT COUNT(*) FROM user_author_capability WHERE enabled = 1) AS creators,
+          (SELECT COUNT(*) FROM user_real_name_auth rna
+             JOIN (SELECT user_id, MAX(id) AS max_id FROM user_real_name_auth GROUP BY user_id) latest
+               ON latest.max_id = rna.id
+            WHERE rna.status = 'APPROVED') AS creators,
           (SELECT COUNT(*) FROM sys_work WHERE is_deleted = 0) AS worksTotal,
           (SELECT COUNT(*) FROM sys_work WHERE is_deleted = 0 AND status = 'on_shelf') AS worksOnShelf,
           (SELECT COUNT(*) FROM sys_work WHERE is_deleted = 0 AND status = 'off_shelf') AS worksOffShelf,

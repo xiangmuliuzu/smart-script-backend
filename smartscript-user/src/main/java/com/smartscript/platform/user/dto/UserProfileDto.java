@@ -38,7 +38,6 @@ public class UserProfileDto
      * 创作者资料只读投影（A4 增量）：无作者能力返回 null；
      * 有能力但未填写时返回对象本身，字段为 null / 空列表。
      */
-    private CreatorProfileDto creatorProfile;
 
     public Long getUserId()
     {
@@ -128,15 +127,5 @@ public class UserProfileDto
     public void setAccountStatus(String accountStatus)
     {
         this.accountStatus = accountStatus;
-    }
-
-    public CreatorProfileDto getCreatorProfile()
-    {
-        return creatorProfile;
-    }
-
-    public void setCreatorProfile(CreatorProfileDto creatorProfile)
-    {
-        this.creatorProfile = creatorProfile;
     }
 }

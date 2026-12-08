@@ -25,10 +25,10 @@
 --   第 12 部分 App 用户名称唯一索引
 --   第 13 部分 恢复系统管理目录、页面及权限
 --   第 14 部分 版权域菜单修复（编码损坏、ID 串位、合同按钮对齐后端权限）
---   第 15 部分 现役表全量补齐（对齐线上 143 张表）
+--   第 15 部分 现役表全量补齐（对齐线上 140 张表）
 --   第 16 部分 现役触发器（4 个，DROP + CREATE 幂等）
 --   第 17 部分 字典与系统配置权威同步
---   第 18 部分 菜单与角色授权权威同步（205 菜单 / 372 授权）
+--   第 18 部分 菜单与角色授权权威同步（201 菜单 / 366 授权）
 --   收口自检  所有结构、种子及存量清理完成后统一输出 SUMMARY（PASS/FAIL）
 -- 与历史迁移脚本的差异：
 --   - 原迁移的控制表/快照表（a2_/a4_ 前缀）为升级回滚记账服务，此处不需要，已省略；
@@ -905,39 +905,6 @@ CREATE TABLE IF NOT EXISTS user_phone_change_log (
   KEY idx_user_phone_change_user (user_id, create_time)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='换绑手机号日志';
 
-CREATE TABLE IF NOT EXISTS user_author_capability (
-  id BIGINT NOT NULL AUTO_INCREMENT,
-  user_id BIGINT NOT NULL,
-  enabled TINYINT(1) NOT NULL DEFAULT 0,
-  operator_id BIGINT NULL,
-  reason VARCHAR(255) NULL,
-  operated_at DATETIME NULL,
-  create_by VARCHAR(64) NOT NULL DEFAULT 'system',
-  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  update_by VARCHAR(64) NOT NULL DEFAULT '',
-  update_time DATETIME NULL,
-  remark VARCHAR(500) NULL,
-  PRIMARY KEY (id),
-  UNIQUE KEY uk_user_author_capability_user (user_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='作者能力开关';
-
--- A4 用户中心：创作者资料只读投影（开发文档 §4.4/§5.2）。
--- 按 user_id 一对一；本次仅读取，维护来源待项目协作确认后接入。
-CREATE TABLE IF NOT EXISTS user_creator_profile (
-  id BIGINT NOT NULL AUTO_INCREMENT,
-  user_id BIGINT NOT NULL,
-  pen_name VARCHAR(64) NULL COMMENT '笔名；NULL/空表示未填写',
-  specialties VARCHAR(500) NULL COMMENT '擅长创作类型代码，逗号分隔；NULL/空表示未填写',
-  profile_intro VARCHAR(1000) NULL COMMENT '创作者介绍；NULL/空表示未填写',
-  create_by VARCHAR(64) NOT NULL DEFAULT 'system',
-  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  update_by VARCHAR(64) NOT NULL DEFAULT '',
-  update_time DATETIME NULL,
-  remark VARCHAR(500) NULL,
-  PRIMARY KEY (id),
-  UNIQUE KEY uk_user_creator_profile_user (user_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='创作者资料';
-
 CREATE TABLE IF NOT EXISTS `user_notification` (
   `id` bigint NOT NULL AUTO_INCREMENT,
   `request_id` varchar(64) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT 'A4 创建幂等键；历史行为 NULL',
@@ -1184,14 +1151,13 @@ ON DUPLICATE KEY UPDATE
 
 INSERT INTO sys_menu (menu_id, menu_name, parent_id, order_num, path, component, query, route_name, is_frame, is_cache, menu_type, visible, status, perms, icon, create_by, remark) VALUES
 (3000, '用户中心',           0,    9, 'appuser',  NULL,                  '', NULL,        1, 0, 'M', '0', '0', NULL,                'peoples', 'a4_migration', 'A4 PC 管理能力权限（A4_20260922_002）'),
-(3001, 'App用户与创作者',    3000, 1, 'users',    'user/UserManage',     '', 'A4AppUser',  1, 0, 'C', '0', '0', 'user:app:list',     'user',    'a4_migration', 'A4 PC 管理能力权限（A4_20260922_002）'),
+(3001, 'App用户管理',    3000, 1, 'users',    'user/UserManage',     '', 'A4AppUser',  1, 0, 'C', '0', '0', 'user:app:list',     'user',    'a4_migration', 'A4 PC 管理能力权限（A4_20260922_002）'),
 (3005, '实名认证记录',           3000, 2, 'realname', 'user/realname/index', '', 'A4RealName', 1, 0, 'C', '0', '0', 'user:realname:list','form',    'a4_migration', 'A4 PC 管理能力权限（A4_20260922_002）'),
 (3013, '用户反馈',           3000, 5, 'feedback', 'user/feedback/index', '', 'A4Feedback', 1, 0, 'C', '0', '0', 'user:feedback:list','edit',    'a4_migration', 'A4 PC 管理能力权限（A4_20260922_002）'),
 (3002, 'App用户查询',     3001, 1, '#', NULL, '', NULL, 1, 0, 'F', '0', '0', 'user:app:query',      '#', 'a4_migration', 'A4 PC 管理能力权限（A4_20260922_002）'),
 (3003, 'App用户状态',     3001, 2, '#', NULL, '', NULL, 1, 0, 'F', '0', '0', 'user:app:status',     '#', 'a4_migration', 'A4 PC 管理能力权限（A4_20260922_002）'),
 (3004, '用户角色授权',    3001, 3, '#', NULL, '', NULL, 1, 0, 'F', '0', '0', 'user:app:grant',      '#', 'a4_migration', 'A4 PC 管理能力权限（A4_20260922_002）'),
 (3006, '实名认证记录详情',    3005, 1, '#', NULL, '', NULL, 1, 0, 'F', '0', '0', 'user:realname:query', '#', 'a4_migration', 'A4 PC 管理能力权限（A4_20260922_002）'),
-(3009, '作者能力变更',    3001, 4, '#', NULL, '', NULL, 1, 0, 'F', '0', '0', 'user:creator:update', '#', 'a4_migration', 'A4 PC 管理能力权限（A4_20260922_002）'),
 (3014, '反馈详情',        3013, 1, '#', NULL, '', NULL, 1, 0, 'F', '0', '0', 'user:feedback:query', '#', 'a4_migration', 'A4 PC 管理能力权限（A4_20260922_002）'),
 (3015, '反馈处理',        3013, 2, '#', NULL, '', NULL, 1, 0, 'F', '0', '0', 'user:feedback:handle','#', 'a4_migration', 'A4 PC 管理能力权限（A4_20260922_002）')
 ON DUPLICATE KEY UPDATE
@@ -1268,7 +1234,6 @@ FROM sys_role r
 CROSS JOIN (
   SELECT 3000 AS menu_id UNION ALL SELECT 3001 UNION ALL SELECT 3002 UNION ALL SELECT 3003
   UNION ALL SELECT 3004 UNION ALL SELECT 3005 UNION ALL SELECT 3006
-  UNION ALL SELECT 3009
   UNION ALL SELECT 3013 UNION ALL SELECT 3014 UNION ALL SELECT 3015
   UNION ALL SELECT 2000 UNION ALL SELECT 2010 UNION ALL SELECT 2011 UNION ALL SELECT 2012
   UNION ALL SELECT 2013 UNION ALL SELECT 2014 UNION ALL SELECT 2015 UNION ALL SELECT 2016 UNION ALL SELECT 2017
@@ -2087,7 +2052,8 @@ DELETE FROM sys_menu WHERE menu_id IN (2027, 2028, 2029, 2046, 2048);
 
 -- =====================================================================
 -- 按目录和名称识别平台运维管理下重复的用户与创作者入口；不能按 5142 删除，
--- 因云端 5142 是版权申请详情按钮。用户中心作者能力页并入 3001，保留 3009 按钮。
+-- 因云端 5142 是版权申请详情按钮。用户中心作者能力页并入 3001；
+-- 作者能力/创作者申请已统一为实名认证口径，3009、3016-3018 由第 18 部分清理。
 -- 旧页面的角色只迁移页面入口及父目录授权；不新增用户查询/状态/角色授权按钮。
 START TRANSACTION;
 INSERT IGNORE INTO sys_role_menu (role_id, menu_id)
@@ -2473,7 +2439,7 @@ FROM (          SELECT 5419 AS mid, '合同列表' AS btn_name, 9 AS ord, 'copyr
 JOIN sys_menu p ON p.menu_id = 5231 AND p.menu_type = 'C'
 WHERE NOT EXISTS (SELECT 1 FROM (SELECT menu_id FROM sys_menu) x WHERE x.menu_id = t.mid)
   AND NOT EXISTS (SELECT 1 FROM (SELECT perms FROM sys_menu) x WHERE x.perms = t.perms);
--- 不额外授予按钮：授权以第 18 部分的 372 条权威授权为准（5419-5423 不在此列）。
+-- 不额外授予按钮：授权以第 18 部分的 366 条权威授权为准（5419-5423 不在此列）。
 
 -- =====================================================================
 -- 第 13 部分：恢复完整系统管理（幂等，新库与已有库共用）
@@ -2548,8 +2514,7 @@ SELECT 'SMARTSCRIPT_INIT_DONE' AS step,
        (SELECT COUNT(*) FROM information_schema.TABLES
          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN
            ('app_sms_code','app_refresh_session','app_user_consent','app_user_oauth',
-            'user_real_name_auth','user_phone_change_log','user_author_capability',
-            'user_creator_profile',
+            'user_real_name_auth','user_phone_change_log',
             'user_notification','user_notification_receiver','user_notification_preference',
             'user_feedback')) AS app_tables,
        (SELECT COUNT(*) FROM information_schema.TABLES
@@ -2590,7 +2555,6 @@ SELECT
   (SELECT COUNT(*) FROM sys_menu WHERE menu_id = 3001 AND parent_id = 3000) AS app_users_under_user_center_should_be_1,
   (SELECT COUNT(*) FROM sys_menu WHERE parent_id = 3000 AND menu_name = '作者能力' AND path = 'creator' AND menu_type = 'C') AS duplicate_creator_menu_should_be_0,
   (SELECT COUNT(*) FROM sys_role_menu rm JOIN sys_menu m ON m.menu_id = rm.menu_id WHERE m.parent_id = 3000 AND m.menu_name = '作者能力' AND m.path = 'creator' AND m.menu_type = 'C') AS duplicate_creator_grants_should_be_0,
-  (SELECT COUNT(*) FROM sys_menu WHERE menu_id = 3009 AND parent_id = 3001) AS creator_update_under_app_users_should_be_1,
   (SELECT COUNT(*) FROM sys_menu WHERE menu_id IN (3010,3011,3012)) AS legacy_message_menus_should_be_0,
   (SELECT COUNT(*) FROM sys_menu WHERE menu_id = 5152 AND parent_id = 5005) AS messages_under_operations_should_be_1,
   (SELECT COUNT(*) FROM sys_menu WHERE parent_id = 3000 AND component = 'chat/ChatSessions') AS legacy_chat_pages_should_be_0,
@@ -4630,27 +4594,6 @@ CREATE TABLE IF NOT EXISTS `sys_work_video_version` (
   UNIQUE KEY `uk_video_version` (`video_id`,`version_no`) USING BTREE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='成片版本记录';
 
-CREATE TABLE IF NOT EXISTS `user_creator_application` (
-  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '申请ID',
-  `user_id` bigint NOT NULL COMMENT '申请人用户ID',
-  `pen_name` varchar(50) COLLATE utf8mb4_general_ci NOT NULL COMMENT '笔名',
-  `direction` varchar(200) COLLATE utf8mb4_general_ci NOT NULL COMMENT '创作方向/擅长类型',
-  `portfolio` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '代表作品',
-  `intro` varchar(500) COLLATE utf8mb4_general_ci NOT NULL COMMENT '申请说明',
-  `contact` varchar(100) COLLATE utf8mb4_general_ci NOT NULL COMMENT '联系方式',
-  `status` varchar(32) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'PENDING' COMMENT '状态：PENDING/APPROVED/REJECTED',
-  `auditor_id` bigint DEFAULT NULL COMMENT '审核人ID',
-  `audited_at` datetime DEFAULT NULL COMMENT '审核时间',
-  `reject_reason` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '驳回原因',
-  `create_by` varchar(64) COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'system' COMMENT '创建者',
-  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
-  `update_by` varchar(64) COLLATE utf8mb4_general_ci NOT NULL DEFAULT '' COMMENT '更新者',
-  `update_time` datetime DEFAULT NULL COMMENT '更新时间',
-  `remark` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '备注',
-  PRIMARY KEY (`id`) USING BTREE,
-  KEY `idx_user_creator_application_user` (`user_id`,`status`,`create_time`) USING BTREE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci ROW_FORMAT=DYNAMIC COMMENT='创作者申请';
-
 SET FOREIGN_KEY_CHECKS = @OLD_FK_CHECKS;
 
 -- =====================================================================
@@ -4865,19 +4808,20 @@ ON DUPLICATE KEY UPDATE dict_sort=VALUES(dict_sort),dict_label=VALUES(dict_label
 -- =====================================================================
 -- 第 18 部分：菜单与角色授权权威同步（幂等）
 -- ---------------------------------------------------------------------
--- 以线上 205 条菜单 / 372 条角色菜单授权为唯一口径：
+-- 以线上 201 条菜单 / 366 条角色菜单授权为唯一口径：
+--   0) 作者能力 / 创作者申请已统一为实名认证，清理 3009、3016-3018 及其授权。
 --   1) 先清掉本文件历史段落可能生成的退役菜单及其授权（1035-1038、5183/5184、
---      2027-2029、2046-2052、5230、5171-5175、5220、5225、5423、2010/2017 等）。
+--      2027-2029、2046-2052、5230、5171-5175、5220、5225、5423、2010/2017、3009/3016-3018 等）。
 --   2) 清掉指向不存在菜单的悬空授权。
 --   3) 补齐超管等权角色 super_group(101)。
---   4) 逐条 upsert 205 条菜单（含线上最新名称、可见性、权限串）。
---   5) 逐条补齐 372 条授权；普通角色不再持有已隐藏的若依监控/工具页 109-117。
+--   4) 逐条 upsert 201 条菜单（含线上最新名称、可见性、权限串）。
+--   5) 逐条补齐 366 条授权；普通角色不再持有已隐藏的若依监控/工具页 109-117。
 -- 只收敛入口与权限，不删除任何业务数据。
 -- =====================================================================
 START TRANSACTION;
 
-DELETE rm FROM sys_role_menu rm WHERE rm.menu_id IN (1035,1036,1037,1038,5183,5184,2027,2028,2029,2046,2047,2048,2049,2050,2051,2052,5230,5171,5172,5173,5174,5175,5220,5225,5423,5425,2010,2017,2020,2021,2022,2031,2032,2039,5110,5111,5122,5134,5320,5400,3010,3011,3012,107,108,5001,5200,5189,5190,5191,5192,5419,5153);
-DELETE FROM sys_menu WHERE menu_id IN (1035,1036,1037,1038,5183,5184,2027,2028,2029,2046,2047,2048,2049,2050,2051,2052,5230,5171,5172,5173,5174,5175,5220,5225,5423,5425,2010,2017,2020,2021,2022,2031,2032,2039,5110,5111,5122,5134,5320,5400,3010,3011,3012,107,108,5001,5200,5189,5190,5191,5192,5419,5153);
+DELETE rm FROM sys_role_menu rm WHERE rm.menu_id IN (1035,1036,1037,1038,5183,5184,2027,2028,2029,2046,2047,2048,2049,2050,2051,2052,5230,5171,5172,5173,5174,5175,5220,5225,5423,5425,2010,2017,2020,2021,2022,2031,2032,2039,5110,5111,5122,5134,5320,5400,3010,3011,3012,3009,3016,3017,3018,107,108,5001,5200,5189,5190,5191,5192,5419,5153);
+DELETE FROM sys_menu WHERE menu_id IN (1035,1036,1037,1038,5183,5184,2027,2028,2029,2046,2047,2048,2049,2050,2051,2052,5230,5171,5172,5173,5174,5175,5220,5225,5423,5425,2010,2017,2020,2021,2022,2031,2032,2039,5110,5111,5122,5134,5320,5400,3010,3011,3012,3009,3016,3017,3018,107,108,5001,5200,5189,5190,5191,5192,5419,5153);
 
 DELETE rm FROM sys_role_menu rm
 LEFT JOIN sys_menu m ON m.menu_id = rm.menu_id
@@ -4993,19 +4937,15 @@ INSERT INTO sys_menu (menu_id,menu_name,parent_id,order_num,path,component,query
 ('2044', '视频新增', '2019', '2', '#', NULL, NULL, '', '1', '0', 'F', '0', '0', 'content:drama:add', '#', 'B模块批3菜单（B_20260928_005）'),
 ('2045', '视频编辑', '2019', '3', '#', NULL, NULL, '', '1', '0', 'F', '0', '0', 'content:drama:edit', '#', 'B模块批3菜单（B_20260928_005）'),
 ('3000', '用户中心', '0', '9', 'appuser', NULL, '', NULL, '1', '0', 'M', '0', '0', NULL, 'peoples', 'A4 PC 管理能力权限（A4_20260922_002）'),
-('3001', 'App用户与创作者', '3000', '1', 'users', 'user/UserManage', '', 'A4AppUser', '1', '0', 'C', '0', '0', 'user:app:list', 'user', 'A4 PC 管理能力权限（A4_20260922_002）'),
+('3001', 'App用户管理', '3000', '1', 'users', 'user/UserManage', '', 'A4AppUser', '1', '0', 'C', '0', '0', 'user:app:list', 'user', 'A4 PC 管理能力权限（A4_20260922_002）'),
 ('3002', 'App用户查询', '3001', '1', '#', NULL, '', NULL, '1', '0', 'F', '0', '0', 'user:app:query', '#', 'A4 PC 管理能力权限（A4_20260922_002）'),
 ('3003', 'App用户状态', '3001', '2', '#', NULL, '', NULL, '1', '0', 'F', '0', '0', 'user:app:status', '#', 'A4 PC 管理能力权限（A4_20260922_002）'),
 ('3004', '用户角色授权', '3001', '3', '#', NULL, '', NULL, '1', '0', 'F', '0', '0', 'user:app:grant', '#', 'A4 PC 管理能力权限（A4_20260922_002）'),
 ('3005', '实名审核', '3000', '2', 'realname', 'user/realname/index', '', 'A4RealName', '1', '0', 'C', '0', '0', 'user:realname:list', 'form', 'A4 PC 管理能力权限（A4_20260922_002）'),
 ('3006', '实名认证记录详情', '3005', '1', '#', NULL, '', NULL, '1', '0', 'F', '0', '0', 'user:realname:query', '#', 'A4 PC 管理能力权限（A4_20260922_002）'),
-('3009', '作者能力变更', '3001', '4', '#', NULL, '', NULL, '1', '0', 'F', '0', '0', 'user:creator:update', '#', 'A4 PC 管理能力权限（A4_20260922_002）'),
 ('3013', '用户反馈', '3000', '5', 'feedback', 'user/feedback/index', '', 'A4Feedback', '1', '0', 'C', '0', '0', 'user:feedback:list', 'edit', 'A4 PC 管理能力权限（A4_20260922_002）'),
 ('3014', '反馈详情', '3013', '1', '#', NULL, '', NULL, '1', '0', 'F', '0', '0', 'user:feedback:query', '#', 'A4 PC 管理能力权限（A4_20260922_002）'),
 ('3015', '反馈处理', '3013', '2', '#', NULL, '', NULL, '1', '0', 'F', '0', '0', 'user:feedback:handle', '#', 'A4 PC 管理能力权限（A4_20260922_002）'),
-('3016', '创作者审核', '3000', '3', 'creator-apply', 'user/creator-apply/index', '', 'A4CreatorApply', '1', '0', 'C', '0', '0', 'user:creatorapp:list', 'star', 'A4-创作者申请审核'),
-('3017', '创作者申请查询', '3016', '1', '#', NULL, '', NULL, '1', '0', 'F', '0', '0', 'user:creatorapp:query', '#', 'A4-创作者申请查询'),
-('3018', '创作者申请审核', '3016', '2', '#', NULL, '', NULL, '1', '0', 'F', '0', '0', 'user:creatorapp:audit', '#', 'A4-创作者申请审核决定'),
 ('5000', '工作台', '0', '1', 'workspace', NULL, '', '', '1', '0', 'M', '0', '0', NULL, 'dashboard', 'A1SEED'),
 ('5002', '数据统计', '0', '7', 'statistics', NULL, '', '', '1', '0', 'M', '0', '0', NULL, 'Chart', 'A1SEED'),
 ('5003', '版权审核管理', '0', '3', 'copyright', NULL, '', '', '1', '0', 'M', '0', '0', NULL, 'Stamp', 'A1SEED'),
@@ -5198,13 +5138,9 @@ INSERT IGNORE INTO sys_role_menu (role_id, menu_id) VALUES
 (1, 3004),
 (1, 3005),
 (1, 3006),
-(1, 3009),
 (1, 3013),
 (1, 3014),
 (1, 3015),
-(1, 3016),
-(1, 3017),
-(1, 3018),
 (1, 5000),
 (1, 5002),
 (1, 5003),
@@ -5411,7 +5347,6 @@ INSERT IGNORE INTO sys_role_menu (role_id, menu_id) VALUES
 (101, 3004),
 (101, 3005),
 (101, 3006),
-(101, 3009),
 (101, 3013),
 (101, 3014),
 (101, 3015),
@@ -5538,15 +5473,38 @@ ON DUPLICATE KEY UPDATE
 
 COMMIT;
 
+-- 作者能力 / 创作者申请已统一为实名认证：删除三张专属表（含历史申请数据）。
+-- 无 CREATE 来源，不能直接 DROP；用仅当表存在才删除的过程保证重复执行不报错。
+DROP PROCEDURE IF EXISTS _ss_drop_creator_tables;
+DELIMITER $$
+CREATE PROCEDURE _ss_drop_creator_tables()
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.TABLES
+              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_author_capability') THEN
+    DROP TABLE user_author_capability;
+  END IF;
+  IF EXISTS (SELECT 1 FROM information_schema.TABLES
+              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_creator_application') THEN
+    DROP TABLE user_creator_application;
+  END IF;
+  IF EXISTS (SELECT 1 FROM information_schema.TABLES
+              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_creator_profile') THEN
+    DROP TABLE user_creator_profile;
+  END IF;
+END$$
+DELIMITER ;
+CALL _ss_drop_creator_tables();
+DROP PROCEDURE _ss_drop_creator_tables;
+
 -- =====================================================================
 -- 收口自检（SUMMARY）：结构、触发器、菜单、授权、配置、字典齐备且无悬空
 -- 末行必须是 PASS<TAB>fail_cnt=0, ...；两个初始化脚本的 summary 闸门据此判定。
 -- =====================================================================
 CREATE TEMPORARY TABLE _ss_expect_menu (menu_id BIGINT PRIMARY KEY);
-INSERT INTO _ss_expect_menu VALUES (1),(2),(3),(4),(100),(101),(102),(103),(104),(105),(106),(109),(110),(111),(112),(113),(114),(115),(116),(117),(500),(501),(1000),(1001),(1002),(1003),(1004),(1005),(1006),(1007),(1008),(1009),(1010),(1011),(1012),(1013),(1014),(1015),(1016),(1017),(1018),(1019),(1020),(1021),(1022),(1023),(1024),(1025),(1026),(1027),(1028),(1029),(1030),(1031),(1032),(1033),(1034),(1039),(1040),(1041),(1042),(1043),(1044),(1045),(1046),(1047),(1048),(1049),(1050),(1051),(1052),(1053),(1054),(1055),(1056),(1057),(1058),(1059),(1060),(2000),(2011),(2012),(2013),(2014),(2015),(2018),(2019),(2023),(2024),(2025),(2026),(2030),(2033),(2034),(2040),(2041),(2042),(2043),(2044),(2045),(3000),(3001),(3002),(3003),(3004),(3005),(3006),(3009),(3013),(3014),(3015),(3016),(3017),(3018),(5000),(5002),(5003),(5004),(5005),(5006),(5100),(5120),(5121),(5123),(5124),(5125),(5126),(5127),(5131),(5133),(5138),(5139),(5140),(5141),(5142),(5143),(5144),(5145),(5150),(5151),(5152),(5182),(5185),(5186),(5187),(5188),(5193),(5194),(5195),(5196),(5197),(5198),(5201),(5202),(5203),(5204),(5205),(5206),(5207),(5208),(5209),(5215),(5216),(5217),(5218),(5219),(5221),(5222),(5223),(5224),(5226),(5227),(5229),(5231),(5232),(5233),(5234),(5235),(5236),(5300),(5301),(5302),(5303),(5304),(5305),(5306),(5307),(5308),(5401),(5402),(5403),(5404),(5405),(5411),(5412),(5413),(5414),(5415),(5416),(5417),(5418),(5420),(5421),(5422),(5424);
+INSERT INTO _ss_expect_menu VALUES (1),(2),(3),(4),(100),(101),(102),(103),(104),(105),(106),(109),(110),(111),(112),(113),(114),(115),(116),(117),(500),(501),(1000),(1001),(1002),(1003),(1004),(1005),(1006),(1007),(1008),(1009),(1010),(1011),(1012),(1013),(1014),(1015),(1016),(1017),(1018),(1019),(1020),(1021),(1022),(1023),(1024),(1025),(1026),(1027),(1028),(1029),(1030),(1031),(1032),(1033),(1034),(1039),(1040),(1041),(1042),(1043),(1044),(1045),(1046),(1047),(1048),(1049),(1050),(1051),(1052),(1053),(1054),(1055),(1056),(1057),(1058),(1059),(1060),(2000),(2011),(2012),(2013),(2014),(2015),(2018),(2019),(2023),(2024),(2025),(2026),(2030),(2033),(2034),(2040),(2041),(2042),(2043),(2044),(2045),(3000),(3001),(3002),(3003),(3004),(3005),(3006),(3013),(3014),(3015),(5000),(5002),(5003),(5004),(5005),(5006),(5100),(5120),(5121),(5123),(5124),(5125),(5126),(5127),(5131),(5133),(5138),(5139),(5140),(5141),(5142),(5143),(5144),(5145),(5150),(5151),(5152),(5182),(5185),(5186),(5187),(5188),(5193),(5194),(5195),(5196),(5197),(5198),(5201),(5202),(5203),(5204),(5205),(5206),(5207),(5208),(5209),(5215),(5216),(5217),(5218),(5219),(5221),(5222),(5223),(5224),(5226),(5227),(5229),(5231),(5232),(5233),(5234),(5235),(5236),(5300),(5301),(5302),(5303),(5304),(5305),(5306),(5307),(5308),(5401),(5402),(5403),(5404),(5405),(5411),(5412),(5413),(5414),(5415),(5416),(5417),(5418),(5420),(5421),(5422),(5424);
 
 CREATE TEMPORARY TABLE _ss_expect_grant (role_id BIGINT, menu_id BIGINT, PRIMARY KEY (role_id, menu_id));
-INSERT INTO _ss_expect_grant VALUES (1,1),(1,2),(1,3),(1,4),(1,100),(1,101),(1,102),(1,103),(1,104),(1,105),(1,106),(1,500),(1,501),(1,1000),(1,1001),(1,1002),(1,1003),(1,1004),(1,1005),(1,1006),(1,1007),(1,1008),(1,1009),(1,1010),(1,1011),(1,1012),(1,1013),(1,1014),(1,1015),(1,1016),(1,1017),(1,1018),(1,1019),(1,1020),(1,1021),(1,1022),(1,1023),(1,1024),(1,1025),(1,1026),(1,1027),(1,1028),(1,1029),(1,1030),(1,1031),(1,1032),(1,1033),(1,1034),(1,1039),(1,1040),(1,1041),(1,1042),(1,1043),(1,1044),(1,1045),(1,1046),(1,1047),(1,1048),(1,1049),(1,1050),(1,1051),(1,1052),(1,1053),(1,1054),(1,1055),(1,1056),(1,1057),(1,1058),(1,1059),(1,1060),(1,2000),(1,2011),(1,2012),(1,2013),(1,2014),(1,2015),(1,2018),(1,2019),(1,2023),(1,2024),(1,2025),(1,2026),(1,2030),(1,2033),(1,2034),(1,2040),(1,2041),(1,2042),(1,2043),(1,2044),(1,2045),(1,3000),(1,3001),(1,3002),(1,3003),(1,3004),(1,3005),(1,3006),(1,3009),(1,3013),(1,3014),(1,3015),(1,3016),(1,3017),(1,3018),(1,5000),(1,5002),(1,5003),(1,5004),(1,5005),(1,5006),(1,5100),(1,5120),(1,5121),(1,5123),(1,5124),(1,5125),(1,5126),(1,5127),(1,5131),(1,5133),(1,5138),(1,5139),(1,5140),(1,5141),(1,5142),(1,5143),(1,5144),(1,5145),(1,5150),(1,5151),(1,5152),(1,5182),(1,5185),(1,5186),(1,5187),(1,5188),(1,5193),(1,5194),(1,5195),(1,5196),(1,5197),(1,5198),(1,5201),(1,5202),(1,5203),(1,5204),(1,5205),(1,5206),(1,5207),(1,5208),(1,5209),(1,5215),(1,5216),(1,5217),(1,5218),(1,5219),(1,5221),(1,5222),(1,5223),(1,5224),(1,5226),(1,5227),(1,5229),(1,5231),(1,5301),(1,5302),(1,5303),(1,5304),(1,5305),(1,5306),(1,5307),(1,5308),(1,5401),(1,5402),(1,5403),(1,5404),(1,5405),(1,5411),(1,5412),(1,5413),(1,5414),(1,5415),(1,5416),(1,5417),(1,5418),(1,5420),(1,5421),(1,5422),(1,5424),(2,2),(2,3),(2,4),(2,500),(2,501),(2,1039),(2,1040),(2,1041),(2,1042),(2,1043),(2,1044),(2,1045),(2,1046),(2,1047),(2,1048),(2,1049),(2,1050),(2,1051),(2,1052),(2,1053),(2,1054),(2,1055),(2,1056),(2,1057),(2,1058),(2,1059),(2,1060),(2,5002),(100,5000),(100,5002),(100,5100),(101,2),(101,3),(101,4),(101,500),(101,501),(101,1000),(101,1001),(101,1002),(101,1003),(101,1004),(101,1005),(101,1006),(101,1007),(101,1008),(101,1009),(101,1010),(101,1011),(101,1012),(101,1013),(101,1014),(101,1015),(101,1016),(101,1017),(101,1018),(101,1019),(101,1020),(101,1021),(101,1022),(101,1023),(101,1024),(101,1025),(101,1026),(101,1027),(101,1028),(101,1029),(101,1030),(101,1031),(101,1032),(101,1033),(101,1034),(101,1039),(101,1040),(101,1041),(101,1042),(101,1043),(101,1044),(101,1045),(101,1046),(101,1047),(101,1048),(101,1049),(101,1050),(101,1051),(101,1052),(101,1053),(101,1054),(101,1055),(101,1056),(101,1057),(101,1058),(101,1059),(101,1060),(101,2000),(101,2011),(101,2012),(101,2013),(101,2014),(101,2015),(101,2018),(101,2019),(101,2023),(101,2024),(101,2025),(101,2026),(101,2030),(101,2033),(101,2034),(101,2040),(101,2041),(101,2042),(101,2043),(101,2044),(101,2045),(101,3000),(101,3001),(101,3002),(101,3003),(101,3004),(101,3005),(101,3006),(101,3009),(101,3013),(101,3014),(101,3015),(101,5000),(101,5002),(101,5003),(101,5004),(101,5005),(101,5006),(101,5100),(101,5120),(101,5121),(101,5123),(101,5124),(101,5125),(101,5131),(101,5133),(101,5138),(101,5139),(101,5140),(101,5150),(101,5151),(101,5152),(101,5182),(101,5185),(101,5186),(101,5187),(101,5188),(101,5193),(101,5194),(101,5195),(101,5196),(101,5197),(101,5198),(101,5201),(101,5202),(101,5203),(101,5204),(101,5205),(101,5206),(101,5207),(101,5208),(101,5209),(101,5222),(101,5305),(101,5306),(101,5307),(101,5401),(101,5402),(101,5403),(101,5404),(101,5411),(101,5412),(101,5413),(101,5414),(101,5415),(101,5416),(101,5417),(101,5418),(101,5424);
+INSERT INTO _ss_expect_grant VALUES (1,1),(1,2),(1,3),(1,4),(1,100),(1,101),(1,102),(1,103),(1,104),(1,105),(1,106),(1,500),(1,501),(1,1000),(1,1001),(1,1002),(1,1003),(1,1004),(1,1005),(1,1006),(1,1007),(1,1008),(1,1009),(1,1010),(1,1011),(1,1012),(1,1013),(1,1014),(1,1015),(1,1016),(1,1017),(1,1018),(1,1019),(1,1020),(1,1021),(1,1022),(1,1023),(1,1024),(1,1025),(1,1026),(1,1027),(1,1028),(1,1029),(1,1030),(1,1031),(1,1032),(1,1033),(1,1034),(1,1039),(1,1040),(1,1041),(1,1042),(1,1043),(1,1044),(1,1045),(1,1046),(1,1047),(1,1048),(1,1049),(1,1050),(1,1051),(1,1052),(1,1053),(1,1054),(1,1055),(1,1056),(1,1057),(1,1058),(1,1059),(1,1060),(1,2000),(1,2011),(1,2012),(1,2013),(1,2014),(1,2015),(1,2018),(1,2019),(1,2023),(1,2024),(1,2025),(1,2026),(1,2030),(1,2033),(1,2034),(1,2040),(1,2041),(1,2042),(1,2043),(1,2044),(1,2045),(1,3000),(1,3001),(1,3002),(1,3003),(1,3004),(1,3005),(1,3006),(1,3013),(1,3014),(1,3015),(1,5000),(1,5002),(1,5003),(1,5004),(1,5005),(1,5006),(1,5100),(1,5120),(1,5121),(1,5123),(1,5124),(1,5125),(1,5126),(1,5127),(1,5131),(1,5133),(1,5138),(1,5139),(1,5140),(1,5141),(1,5142),(1,5143),(1,5144),(1,5145),(1,5150),(1,5151),(1,5152),(1,5182),(1,5185),(1,5186),(1,5187),(1,5188),(1,5193),(1,5194),(1,5195),(1,5196),(1,5197),(1,5198),(1,5201),(1,5202),(1,5203),(1,5204),(1,5205),(1,5206),(1,5207),(1,5208),(1,5209),(1,5215),(1,5216),(1,5217),(1,5218),(1,5219),(1,5221),(1,5222),(1,5223),(1,5224),(1,5226),(1,5227),(1,5229),(1,5231),(1,5301),(1,5302),(1,5303),(1,5304),(1,5305),(1,5306),(1,5307),(1,5308),(1,5401),(1,5402),(1,5403),(1,5404),(1,5405),(1,5411),(1,5412),(1,5413),(1,5414),(1,5415),(1,5416),(1,5417),(1,5418),(1,5420),(1,5421),(1,5422),(1,5424),(2,2),(2,3),(2,4),(2,500),(2,501),(2,1039),(2,1040),(2,1041),(2,1042),(2,1043),(2,1044),(2,1045),(2,1046),(2,1047),(2,1048),(2,1049),(2,1050),(2,1051),(2,1052),(2,1053),(2,1054),(2,1055),(2,1056),(2,1057),(2,1058),(2,1059),(2,1060),(2,5002),(100,5000),(100,5002),(100,5100),(101,2),(101,3),(101,4),(101,500),(101,501),(101,1000),(101,1001),(101,1002),(101,1003),(101,1004),(101,1005),(101,1006),(101,1007),(101,1008),(101,1009),(101,1010),(101,1011),(101,1012),(101,1013),(101,1014),(101,1015),(101,1016),(101,1017),(101,1018),(101,1019),(101,1020),(101,1021),(101,1022),(101,1023),(101,1024),(101,1025),(101,1026),(101,1027),(101,1028),(101,1029),(101,1030),(101,1031),(101,1032),(101,1033),(101,1034),(101,1039),(101,1040),(101,1041),(101,1042),(101,1043),(101,1044),(101,1045),(101,1046),(101,1047),(101,1048),(101,1049),(101,1050),(101,1051),(101,1052),(101,1053),(101,1054),(101,1055),(101,1056),(101,1057),(101,1058),(101,1059),(101,1060),(101,2000),(101,2011),(101,2012),(101,2013),(101,2014),(101,2015),(101,2018),(101,2019),(101,2023),(101,2024),(101,2025),(101,2026),(101,2030),(101,2033),(101,2034),(101,2040),(101,2041),(101,2042),(101,2043),(101,2044),(101,2045),(101,3000),(101,3001),(101,3002),(101,3003),(101,3004),(101,3005),(101,3006),(101,3013),(101,3014),(101,3015),(101,5000),(101,5002),(101,5003),(101,5004),(101,5005),(101,5006),(101,5100),(101,5120),(101,5121),(101,5123),(101,5124),(101,5125),(101,5131),(101,5133),(101,5138),(101,5139),(101,5140),(101,5150),(101,5151),(101,5152),(101,5182),(101,5185),(101,5186),(101,5187),(101,5188),(101,5193),(101,5194),(101,5195),(101,5196),(101,5197),(101,5198),(101,5201),(101,5202),(101,5203),(101,5204),(101,5205),(101,5206),(101,5207),(101,5208),(101,5209),(101,5222),(101,5305),(101,5306),(101,5307),(101,5401),(101,5402),(101,5403),(101,5404),(101,5411),(101,5412),(101,5413),(101,5414),(101,5415),(101,5416),(101,5417),(101,5418),(101,5424);
 
 CREATE TEMPORARY TABLE _ss_retired_menu (menu_id BIGINT PRIMARY KEY);
 INSERT INTO _ss_retired_menu VALUES (1035),(1036),(1037),(1038),(5183),(5184),(2027),(2028),(2029),(2046),(2047),(2048),(2049),(2050),(2051),(2052),(5230),(5171),(5172),(5173),(5174),(5175),(5220),(5225),(5423),(5425),(2010),(2017),(2020),(2021),(2022),(2031),(2032),(2039),(5110),(5111),(5122),(5134),(5320),(5400),(3010),(3011),(3012),(107),(108),(5001),(5200),(5189),(5190),(5191),(5192),(5419),(5153);
@@ -5554,7 +5512,7 @@ INSERT INTO _ss_retired_menu VALUES (1035),(1036),(1037),(1038),(5183),(5184),(2
 SET @fail_cnt :=
     ((SELECT COUNT(*) FROM information_schema.TABLES
        WHERE TABLE_SCHEMA = DATABASE()
-         AND LOWER(TABLE_NAME) IN ('app_refresh_session','app_sms_code','app_user_consent','app_user_email','app_user_oauth','demand_sandbox_payment','gen_table','gen_table_column','qrtz_blob_triggers','qrtz_calendars','qrtz_cron_triggers','qrtz_fired_triggers','qrtz_job_details','qrtz_locks','qrtz_paused_trigger_grps','qrtz_scheduler_state','qrtz_simple_triggers','qrtz_simprop_triggers','qrtz_triggers','sandbox_alipay_copyright_payment','sandbox_alipay_payment','sandbox_alipay_promotion_payment','schema_migrations','sys_ad_config','sys_ad_revenue','sys_ai_channel','sys_ai_prompt','sys_ai_quota_account','sys_ai_quota_record','sys_ai_request','sys_ai_review_rule','sys_ai_skill','sys_ai_write_record','sys_banner','sys_bill_record','sys_blacklist','sys_bookshelf_record','sys_business_follow','sys_category','sys_chapter_review','sys_chat_message','sys_chat_session','sys_chat_trade_template','sys_comment','sys_config','sys_contact_profile','sys_contract','sys_contract_event','sys_copyright_application','sys_copyright_authorization','sys_copyright_center_config','sys_copyright_cert','sys_copyright_pay_order','sys_copyright_seal','sys_copyright_seal_log','sys_copyright_supplement','sys_copyright_third_party_message','sys_creator_stats','sys_delivery','sys_delivery_file','sys_demand','sys_demand_extend_apply','sys_demand_stage','sys_demand_submission','sys_demand_tag','sys_dept','sys_dict_data','sys_dict_type','sys_draft','sys_drama_channel','sys_episode','sys_episode_like','sys_escrow','sys_external_drama','sys_favorite','sys_income_account','sys_income_settle','sys_inquiry','sys_invoice','sys_job','sys_job_log','sys_logininfor','sys_menu','sys_notice','sys_notice_read','sys_offline_cooperation','sys_oper_log','sys_operation_log','sys_order','sys_order_status_log','sys_partner','sys_play_history','sys_play_progress','sys_points_account','sys_points_record','sys_post','sys_promotion_application','sys_promotion_slot','sys_quote','sys_ranking_snapshot','sys_read_record','sys_recharge_order','sys_report','sys_review_log','sys_review_record','sys_risk_rule','sys_role','sys_role_dept','sys_role_menu','sys_search_history','sys_settlement','sys_subscribe','sys_tag','sys_task','sys_trade_agent_message','sys_trade_agent_session','sys_unlock_record','sys_user','sys_user_block','sys_user_follow','sys_user_post','sys_user_role','sys_user_task','sys_visual_model','sys_withdraw_apply','sys_work','sys_work_chapter','sys_work_file','sys_work_gen_job','sys_work_ledger','sys_work_rating','sys_work_storyboard','sys_work_tag','sys_work_timeline_event','sys_work_version','sys_work_video','sys_work_video_episode','sys_work_video_version','sys_work_volume','user_author_capability','user_creator_application','user_creator_profile','user_feedback','user_notification','user_notification_preference','user_notification_receiver','user_phone_change_log','user_real_name_auth')) <> 148)
+         AND LOWER(TABLE_NAME) IN ('app_refresh_session','app_sms_code','app_user_consent','app_user_email','app_user_oauth','demand_sandbox_payment','gen_table','gen_table_column','qrtz_blob_triggers','qrtz_calendars','qrtz_cron_triggers','qrtz_fired_triggers','qrtz_job_details','qrtz_locks','qrtz_paused_trigger_grps','qrtz_scheduler_state','qrtz_simple_triggers','qrtz_simprop_triggers','qrtz_triggers','sandbox_alipay_copyright_payment','sandbox_alipay_payment','sandbox_alipay_promotion_payment','schema_migrations','sys_ad_config','sys_ad_revenue','sys_ai_channel','sys_ai_prompt','sys_ai_quota_account','sys_ai_quota_record','sys_ai_request','sys_ai_review_rule','sys_ai_skill','sys_ai_write_record','sys_banner','sys_bill_record','sys_blacklist','sys_bookshelf_record','sys_business_follow','sys_category','sys_chapter_review','sys_chat_message','sys_chat_session','sys_chat_trade_template','sys_comment','sys_config','sys_contact_profile','sys_contract','sys_contract_event','sys_copyright_application','sys_copyright_authorization','sys_copyright_center_config','sys_copyright_cert','sys_copyright_pay_order','sys_copyright_seal','sys_copyright_seal_log','sys_copyright_supplement','sys_copyright_third_party_message','sys_creator_stats','sys_delivery','sys_delivery_file','sys_demand','sys_demand_extend_apply','sys_demand_stage','sys_demand_submission','sys_demand_tag','sys_dept','sys_dict_data','sys_dict_type','sys_draft','sys_drama_channel','sys_episode','sys_episode_like','sys_escrow','sys_external_drama','sys_favorite','sys_income_account','sys_income_settle','sys_inquiry','sys_invoice','sys_job','sys_job_log','sys_logininfor','sys_menu','sys_notice','sys_notice_read','sys_offline_cooperation','sys_oper_log','sys_operation_log','sys_order','sys_order_status_log','sys_partner','sys_play_history','sys_play_progress','sys_points_account','sys_points_record','sys_post','sys_promotion_application','sys_promotion_slot','sys_quote','sys_ranking_snapshot','sys_read_record','sys_recharge_order','sys_report','sys_review_log','sys_review_record','sys_risk_rule','sys_role','sys_role_dept','sys_role_menu','sys_search_history','sys_settlement','sys_subscribe','sys_tag','sys_task','sys_trade_agent_message','sys_trade_agent_session','sys_unlock_record','sys_user','sys_user_block','sys_user_follow','sys_user_post','sys_user_role','sys_user_task','sys_visual_model','sys_withdraw_apply','sys_work','sys_work_chapter','sys_work_file','sys_work_gen_job','sys_work_ledger','sys_work_rating','sys_work_storyboard','sys_work_tag','sys_work_timeline_event','sys_work_version','sys_work_video','sys_work_video_episode','sys_work_video_version','sys_work_volume','user_feedback','user_notification','user_notification_preference','user_notification_receiver','user_phone_change_log','user_real_name_auth')) <> 145)
   + ((SELECT COUNT(*) FROM information_schema.TRIGGERS
        WHERE TRIGGER_SCHEMA = DATABASE()
          AND TRIGGER_NAME IN ('trg_sys_favorite_ai_work_count','trg_sys_favorite_ad_work_count',

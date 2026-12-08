@@ -10,11 +10,10 @@ import org.junit.jupiter.api.Test;
 class NicknameFilterRegressionTest
 {
     @Test
-    void allThreeListsIgnoreRetiredNicknameFilter() throws Exception
+    void adminListsIgnoreRetiredNicknameFilter() throws Exception
     {
         String[][] cases = {
             {"AppUserAdminMapper", "selectAppUserPage"},
-            {"CreatorApplicationAdminMapper", "selectApplicationPage"},
             {"AdminFeedbackMapper", "selectFeedbackPage"}
         };
         for (String[] item : cases)

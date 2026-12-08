@@ -53,8 +53,9 @@ class AdminAuditParamProjectionTest
                     List.of(AppAdminAuditParams.STATUS, AppAdminAuditParams.REASON)),
             new Endpoint("grantRoles", AdminAuditParamProjection.APP_USER_ROLES,
                     List.of(AppAdminAuditParams.ROLE_IDS, AppAdminAuditParams.REASON)),
-            new Endpoint("updateAuthorCapability", AdminAuditParamProjection.AUTHOR_CAPABILITY,
-                    List.of(AppAdminAuditParams.ENABLED, AppAdminAuditParams.REASON)),
+            new Endpoint("decideRealName", AdminAuditParamProjection.REAL_NAME_DECISION,
+                    List.of(AppAdminAuditParams.DECISION, AppAdminAuditParams.REJECT_REASON,
+                            AppAdminAuditParams.EXPECTED_STATUS)),
             new Endpoint("createNotification", AdminAuditParamProjection.NOTIFICATION_CREATE,
                     List.of(AppAdminAuditParams.REQUEST_ID, AppAdminAuditParams.TYPE, AppAdminAuditParams.TITLE,
                             AppAdminAuditParams.CONTENT, AppAdminAuditParams.BUSINESS_TYPE,
@@ -66,7 +67,7 @@ class AdminAuditParamProjectionTest
     @Test
     void whitelistsMatchContractFieldsExactly()
     {
-        assertEquals(6, ENDPOINTS.size(), "人工实名审核已移除，剩余白名单接口数量为 6");
+        assertEquals(6, ENDPOINTS.size(), "作者能力/创作者审核已移除，剩余白名单接口数量为 6");
         for (Endpoint e : ENDPOINTS)
         {
             assertEquals(e.contractFields(), List.of(e.whitelist()),
@@ -121,7 +122,8 @@ class AdminAuditParamProjectionTest
         Map<String, Map<String, Object>> expectedVisible = new LinkedHashMap<>();
         expectedVisible.put("changeStatus", Map.of(AppAdminAuditParams.STATUS, "1"));
         expectedVisible.put("grantRoles", Map.of(AppAdminAuditParams.ROLE_IDS, List.of(7)));
-        expectedVisible.put("updateAuthorCapability", Map.of(AppAdminAuditParams.ENABLED, true));
+        expectedVisible.put("decideRealName", Map.of(AppAdminAuditParams.DECISION, "APPROVE",
+                AppAdminAuditParams.EXPECTED_STATUS, "PENDING"));
         expectedVisible.put("createNotification", Map.of(AppAdminAuditParams.REQUEST_ID, "req-1",
                 AppAdminAuditParams.TYPE, "SYSTEM", AppAdminAuditParams.USER_IDS, List.of(5)));
         expectedVisible.put("handleFeedback", Map.of(AppAdminAuditParams.ACTION, "ACCEPT",
@@ -373,32 +375,6 @@ class AdminAuditParamProjectionTest
     }
 
     /**
-     * 第 14 批：作者能力接口 `enabled` 的值级默认拒绝。
-     * H14-REV-02 复核收紧：**仅布尔**保持可读（与契约可接受集一致）；
-     * 令牌字符串、"true"/"false" 字符串、数字一律指纹（这些取值在业务侧同样被 400 拒绝）。
-     */
-    @Test
-    void sanitizeAuthorCapabilityLogKeepsOnlyBooleanValues()
-    {
-        Map<String, Object> legal = new LinkedHashMap<>();
-        legal.put(AppAdminAuditParams.ENABLED, true);
-        AdminAuditParamProjection.sanitizeAuthorCapabilityLog(legal);
-        assertEquals(true, legal.get(AppAdminAuditParams.ENABLED), "布尔取值应保持可读");
-
-        for (Object rejected : List.of("true", "TRUE", "False", "false", "AbCdEf0123456789AbCdEf0123456789",
-                13900002222L, 1))
-        {
-            Map<String, Object> body = new LinkedHashMap<>();
-            body.put(AppAdminAuditParams.ENABLED, rejected);
-            AdminAuditParamProjection.sanitizeAuthorCapabilityLog(body);
-            assertTrue(String.valueOf(body.get(AppAdminAuditParams.ENABLED)).matches("^fp:[0-9a-f]{12}$"),
-                    "非布尔取值必须指纹化（业务侧亦 400 拒绝）：" + rejected);
-        }
-        AdminAuditParamProjection.sanitizeAuthorCapabilityLog(null);
-        AdminAuditParamProjection.sanitizeAuthorCapabilityLog(new LinkedHashMap<>());
-    }
-
-    /**
      * 第 14 批：反馈处理接口 `action`/`expectedStatus` 的值级默认拒绝。
      * 仅保留 ACCEPT/REPLY/CLOSE 与反馈状态机四态；其余取值一律指纹。
      */
@@ -429,7 +405,7 @@ class AdminAuditParamProjectionTest
         AdminAuditParamProjection.sanitizeFeedbackHandleLog(new LinkedHashMap<>());
     }
 
-    /** 第 14 批：四个新值级策略的字段集必须与契约字段一致（防漂移）。 */
+    /** 第 14 批：值级策略的字段集必须与契约字段一致（防漂移）。 */
     @Test
     void valueLevelStrategyFieldSetsMatchContract()
     {
@@ -440,7 +416,6 @@ class AdminAuditParamProjectionTest
         assertEquals(List.of(AppAdminAuditParams.ACTION), List.of(AdminAuditParamProjection.FEEDBACK_ACTION_LOG_ENUM));
         assertEquals(List.of(AppAdminAuditParams.EXPECTED_STATUS),
                 List.of(AdminAuditParamProjection.FEEDBACK_EXPECTED_LOG_ENUM));
-        assertEquals(List.of(AppAdminAuditParams.ENABLED), List.of(AdminAuditParamProjection.AUTHOR_CAPABILITY_LOG_BOOL));
     }
 
     /** 与黑盒矩阵一致：未知名的敏感键 + 嵌套对象 + 深层嵌套。 */
@@ -472,10 +447,11 @@ class AdminAuditParamProjectionTest
                 body.put(AppAdminAuditParams.ROLE_IDS, List.of(7));
                 body.put(AppAdminAuditParams.REASON, "授权");
             }
-            case "updateAuthorCapability" ->
+            case "decideRealName" ->
             {
-                body.put(AppAdminAuditParams.ENABLED, true);
-                body.put(AppAdminAuditParams.REASON, "开通");
+                body.put(AppAdminAuditParams.DECISION, "APPROVE");
+                body.put(AppAdminAuditParams.REJECT_REASON, "");
+                body.put(AppAdminAuditParams.EXPECTED_STATUS, "PENDING");
             }
             case "createNotification" ->
             {

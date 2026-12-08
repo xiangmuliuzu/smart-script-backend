@@ -44,7 +44,7 @@ class DemandSquareExpiryFilterTest
         IdentityProvider identityProvider = mock(IdentityProvider.class);
         when(identityProvider.currentIdentity()).thenReturn(authenticated
                 ? IdentityContext.authenticated(9001L, "personal", "00", List.of(), List.of(),
-                        IdentityContext.REAL_NAME_NOT_SUBMITTED, true)
+                        IdentityContext.REAL_NAME_APPROVED)
                 : IdentityContext.guest());
         // mine 分支取的是 APP 域 principal（Long userId），走 SecurityContextHolder 而非 IdentityProvider
         SecurityContextHolder.clearContext();
@@ -119,7 +119,7 @@ class DemandSquareExpiryFilterTest
         IdentityProvider identityProvider = mock(IdentityProvider.class);
         when(identityProvider.currentIdentity()).thenReturn(authenticated
                 ? IdentityContext.authenticated(9001L, "personal", "00", List.of(), List.of(),
-                        IdentityContext.REAL_NAME_NOT_SUBMITTED, true)
+                        IdentityContext.REAL_NAME_APPROVED)
                 : IdentityContext.guest());
         return identityProvider;
     }

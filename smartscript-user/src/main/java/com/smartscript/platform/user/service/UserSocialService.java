@@ -24,14 +24,11 @@ import com.smartscript.platform.user.mapper.UserFollowMapper;
 public class UserSocialService
 {
     private final UserFollowMapper followMapper;
-    private final AppUserProfileService profileService;
     private final UserBlockService blockService;
 
-    public UserSocialService(UserFollowMapper followMapper, AppUserProfileService profileService,
-            UserBlockService blockService)
+    public UserSocialService(UserFollowMapper followMapper, UserBlockService blockService)
     {
         this.followMapper = followMapper;
-        this.profileService = profileService;
         this.blockService = blockService;
     }
 
@@ -62,7 +59,6 @@ public class UserSocialService
         dto.setFollowing(!self && viewerId != null
                 && followMapper.countFollowRelation(viewerId, targetUserId) > 0);
         dto.setBlocked(!self && viewerId != null && blockService.hasBlocked(viewerId, targetUserId));
-        dto.setCreatorProfile(profileService.creatorProfile(targetUserId));
         return dto;
     }
 

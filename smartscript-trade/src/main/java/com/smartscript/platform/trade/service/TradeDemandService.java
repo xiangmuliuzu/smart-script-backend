@@ -231,7 +231,7 @@ public class TradeDemandService
     private static final String[] SOURCE_SCRIPT_EXTENSIONS = { "txt", "doc", "docx", "pdf" };
 
     /**
-     * 上传分镜任务的源剧本文件。发布者是买方角色、可能无创作者资格，走不了 content 域上传口，
+     * 上传分镜任务的源剧本文件。发布者是买方角色、可能未实名认证，走不了 content 域上传口，
      * 故在交易域开口；复用若依存储实现（同一上传目录与扩展名校验）。
      * url 下发相对路径（/profile/upload/...），由客户端按自身 baseUrl 解析，
      * 避免把上传者机器地址写进共享库（与内容域上传同一约定）。

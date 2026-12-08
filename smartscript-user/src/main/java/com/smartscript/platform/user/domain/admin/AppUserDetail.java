@@ -21,7 +21,6 @@ public class AppUserDetail
     private String avatar;
     private String remark;
     private String realNameStatus;
-    private Boolean authorCapability;
     private Date createTime;
     private Date lastLoginTime;
     private Date updateTime;
@@ -107,16 +106,6 @@ public class AppUserDetail
     public void setRealNameStatus(String realNameStatus)
     {
         this.realNameStatus = realNameStatus;
-    }
-
-    public Boolean getAuthorCapability()
-    {
-        return authorCapability;
-    }
-
-    public void setAuthorCapability(Boolean authorCapability)
-    {
-        this.authorCapability = authorCapability;
     }
 
     public Date getCreateTime()

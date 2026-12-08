@@ -44,17 +44,11 @@ public final class AppUserErrorCodes
     /** 409 用户名称已被其他 App 用户使用。 */
     public static final int NICKNAME_TAKEN = 40907;
 
-    /** 409 创作者申请状态冲突：审核中或已通过（已是创作者）时重复提交。 */
-    public static final int CREATOR_APPLY_CONFLICT = 40908;
-
     /** 404 通用文案：与「不属于我」同文案，避免泄露资源是否存在。 */
     public static final String RESOURCE_NOT_FOUND_TEXT = "内容不存在或暂时不可用";
 
     /** 409 实名状态冲突文案。 */
     public static final String REAL_NAME_CONFLICT_TEXT = "实名认证正在审核或已通过，请勿重复提交";
-
-    /** 409 创作者申请状态冲突文案。 */
-    public static final String CREATOR_APPLY_CONFLICT_TEXT = "创作者申请正在审核或已通过，请勿重复提交";
 
     /** 409 重复提交文案。 */
     public static final String DUPLICATE_SUBMIT_TEXT = "请勿重复提交";

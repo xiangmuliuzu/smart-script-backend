@@ -31,7 +31,6 @@ public class UserPublicProfileDto
 
     /** 创作者资料投影；未开通作者能力时为 null（与 UserProfileDto 同口径）。 */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    private CreatorProfileDto creatorProfile;
 
     public Long getUserId()
     {
@@ -141,15 +140,5 @@ public class UserPublicProfileDto
     public void setBlocked(boolean blocked)
     {
         isBlocked = blocked;
-    }
-
-    public CreatorProfileDto getCreatorProfile()
-    {
-        return creatorProfile;
-    }
-
-    public void setCreatorProfile(CreatorProfileDto creatorProfile)
-    {
-        this.creatorProfile = creatorProfile;
     }
 }

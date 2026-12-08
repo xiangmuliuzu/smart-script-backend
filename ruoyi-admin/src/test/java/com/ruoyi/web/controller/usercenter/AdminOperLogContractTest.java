@@ -40,7 +40,6 @@ import com.smartscript.platform.user.domain.admin.RealNameApplication;
 import com.smartscript.platform.user.exception.AppAdminException;
 import com.smartscript.platform.user.mapper.RealNameAdminMapper;
 import com.smartscript.platform.user.service.AppUserAdminService;
-import com.smartscript.platform.user.service.AuthorCapabilityService;
 import com.smartscript.platform.user.service.RealNameReviewService;
 import com.smartscript.platform.user.service.UserFeedbackAdminService;
 import com.smartscript.platform.user.service.UserNotificationAdminService;
@@ -85,9 +84,6 @@ class AdminOperLogContractTest
     {
         EXPECTED.put("changeStatus", new Expect("App用户状态", BusinessType.UPDATE, List.of(AppAdminAuditParams.REASON), true));
         EXPECTED.put("grantRoles", new Expect("用户角色授权", BusinessType.GRANT, List.of(AppAdminAuditParams.REASON), true));
-        // 创作者申请审核：与实名审核同口径，rejectReason 随响应体进入 json_result，故不记录响应体
-        EXPECTED.put("decideCreatorApplication", new Expect("创作者申请审核", BusinessType.UPDATE, List.of(AppAdminAuditParams.REJECT_REASON), false));
-        EXPECTED.put("updateAuthorCapability", new Expect("作者能力", BusinessType.UPDATE, List.of(AppAdminAuditParams.REASON), true));
         // H10-REV-02：消息正文 title/content 为自由文本，声明排除（正文存业务表）
         EXPECTED.put("createNotification", new Expect("用户消息", BusinessType.INSERT,
                 List.of(AppAdminAuditParams.TITLE, AppAdminAuditParams.CONTENT), true));
@@ -106,7 +102,7 @@ class AdminOperLogContractTest
     @Test
     void everyWriteEndpointDeclaresExpectedLogFields() throws Exception
     {
-        assertEquals(7, EXPECTED.size(), "人工实名审核已移除，剩余 A4 写接口数量为 7");
+        assertEquals(5, EXPECTED.size(), "作者能力/创作者审核已移除，剩余 A4 写接口数量为 5");
 
         for (Map.Entry<String, Expect> e : EXPECTED.entrySet())
         {
@@ -247,7 +243,7 @@ class AdminOperLogContractTest
         UserNotificationAdminService service = mock(UserNotificationAdminService.class);
         when(service.create(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new UserNotificationAdminService.CreateResult(77L, 1, true));
-        AdminUserCenterController controller = new AdminUserCenterController(null, null, null, null, service, null, null, null, null);
+        AdminUserCenterController controller = new AdminUserCenterController(null, null, service, null, null, null, null);
 
         SysUser sysUser = new SysUser();
         sysUser.setUserName("h8_normal");
@@ -300,7 +296,7 @@ class AdminOperLogContractTest
         UserNotificationAdminService service = mock(UserNotificationAdminService.class);
         when(service.create(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(new UserNotificationAdminService.CreateResult(88L, 1, true));
-        AdminUserCenterController controller = new AdminUserCenterController(null, null, null, null, service, null, null, null, null);
+        AdminUserCenterController controller = new AdminUserCenterController(null, null, service, null, null, null, null);
 
         authenticate("h8_normal");
         try
@@ -345,13 +341,11 @@ class AdminOperLogContractTest
         AppUserAdminService appUserAdminService = mock(AppUserAdminService.class);
         when(appUserAdminService.changeStatus(any(), any(), any(), any())).thenReturn(true);
         RealNameReviewService realNameReviewService = mock(RealNameReviewService.class);
-        AuthorCapabilityService authorCapabilityService = mock(AuthorCapabilityService.class);
-        when(authorCapabilityService.setEnabled(any(), anyBoolean(), any(), any(), any())).thenReturn(true);
         UserFeedbackAdminService feedbackService = mock(UserFeedbackAdminService.class);
         when(feedbackService.handle(any(), any(), any(), any(), any()))
                 .thenReturn(new UserFeedbackAdminService.HandleResult(5L, "SUBMITTED", true));
         AdminUserCenterController controller = new AdminUserCenterController(appUserAdminService, realNameReviewService,
-                null, authorCapabilityService, null, feedbackService, null, null, null);
+                null, feedbackService, null, null, null);
 
         authenticate("h8_normal");
         try
@@ -363,39 +357,6 @@ class AdminOperLogContractTest
             controller.changeStatus(9L, statusBody);
             verify(appUserAdminService).changeStatus(eq(9L), eq(token), eq("状态原因"), eq("h8_normal"));
             assertFingerprinted(statusBody, "changeStatus", AppAdminAuditParams.STATUS, token);
-
-            // 3) 作者能力：enabled 非布尔取值按契约拒绝（H14-REV-02），服务层不被调用；
-            //    日志投影仍先把该值指纹化（失败请求同样经 @AfterThrowing 序列化请求体）
-            Map<String, Object> enabledBody = new LinkedHashMap<>();
-            enabledBody.put(AppAdminAuditParams.ENABLED, token);
-            enabledBody.put(AppAdminAuditParams.REASON, "能力原因");
-            AppAdminException rejected = assertThrows(AppAdminException.class,
-                    () -> controller.updateAuthorCapability(9L, enabledBody),
-                    "非布尔 enabled 必须被契约校验拒绝");
-            assertEquals("请求参数无效", rejected.getMessage());
-            verifyNoInteractions(authorCapabilityService);
-            assertFingerprinted(enabledBody, "updateAuthorCapability", AppAdminAuditParams.ENABLED, token);
-
-            // 3b) 合法布尔与可解析布尔字符串保持既有行为（契约 §5.3）
-            Map<String, Object> legalBool = new LinkedHashMap<>();
-            legalBool.put(AppAdminAuditParams.ENABLED, Boolean.TRUE);
-            legalBool.put(AppAdminAuditParams.REASON, "能力原因");
-            controller.updateAuthorCapability(9L, legalBool);
-            // 仅 JSON 布尔到达服务层（H14-REV-02 复核收紧：字符串不再兼容）
-            verify(authorCapabilityService).setEnabled(eq(9L), eq(true), eq("能力原因"), any(), eq("h8_normal"));
-
-            // 复核收紧：字符串 "true"/"false"（任意大小写）与数字同样被契约拒绝，服务层零调用
-            for (Object rejectedValue : List.of("true", "TRUE", "false", 1))
-            {
-                Map<String, Object> nonBool = new LinkedHashMap<>();
-                nonBool.put(AppAdminAuditParams.ENABLED, rejectedValue);
-                nonBool.put(AppAdminAuditParams.REASON, "能力原因");
-                AppAdminException rejectedEx = assertThrows(AppAdminException.class,
-                        () -> controller.updateAuthorCapability(9L, nonBool),
-                        "非 JSON 布尔 enabled 必须被拒绝：" + rejectedValue);
-                assertEquals("请求参数无效", rejectedEx.getMessage());
-            }
-            verify(authorCapabilityService, times(1)).setEnabled(any(), anyBoolean(), any(), any(), any());
 
             // 4) 反馈处理：action/expectedStatus 非法取值指纹化，服务层仍收到原值
             Map<String, Object> feedbackBody = new LinkedHashMap<>();
@@ -452,8 +413,6 @@ class AdminOperLogContractTest
         {
             case "changeStatus" -> c.getDeclaredMethod(name, Long.class, Map.class);
             case "grantRoles" -> c.getDeclaredMethod(name, Long.class, Map.class);
-            case "decideCreatorApplication" -> c.getDeclaredMethod(name, Long.class, Map.class);
-            case "updateAuthorCapability" -> c.getDeclaredMethod(name, Long.class, Map.class);
             case "createNotification" -> c.getDeclaredMethod(name, Map.class);
             case "handleFeedback" -> c.getDeclaredMethod(name, Long.class, Map.class);
             case "redeemMaterialRef" -> c.getDeclaredMethod(name, Map.class);

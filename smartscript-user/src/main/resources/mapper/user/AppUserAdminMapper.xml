@@ -37,11 +37,6 @@
         <result property="email" column="email"/>
         <result property="status" column="status"/>
         <result property="realNameStatus" column="real_name_status"/>
-        <result property="creatorApplicationStatus" column="creator_application_status"/>
-        <result property="authorCapability" column="author_capability"/>
-        <result property="reason" column="capability_reason"/>
-        <result property="operatorName" column="capability_operator_name"/>
-        <result property="updatedAt" column="capability_updated_at"/>
         <result property="createTime" column="create_time"/>
         <result property="lastLoginTime" column="last_login_time"/>
     </resultMap>
@@ -55,7 +50,6 @@
         <result property="avatar" column="avatar"/>
         <result property="remark" column="remark"/>
         <result property="realNameStatus" column="real_name_status"/>
-        <result property="authorCapability" column="author_capability"/>
         <result property="createTime" column="create_time"/>
         <result property="lastLoginTime" column="last_login_time"/>
         <result property="updateTime" column="update_time"/>
@@ -63,7 +57,6 @@
 
     <!--
       列表主查询：未删除的 App 用户。
-      作者能力按user_id唯一键左连接，未设置能力的用户仍保留，主查询行数不膨胀；
       管理员域 user_type='00' 永不进入结果集。
     -->
     <select id="selectAppUserPage" parameterType="map" resultMap="AppUserSummaryMap">
@@ -80,16 +73,8 @@
                FROM user_real_name_auth rna
               WHERE rna.user_id = u.user_id
               ORDER BY rna.id DESC
-              LIMIT 1) AS real_name_status,
-            (SELECT ca.status FROM user_creator_application ca
-              WHERE ca.user_id = u.user_id ORDER BY ca.id DESC LIMIT 1) AS creator_application_status,
-            COALESCE(uac.enabled, 0) AS author_capability,
-            uac.reason AS capability_reason,
-            op.nick_name AS capability_operator_name,
-            uac.operated_at AS capability_updated_at
+              LIMIT 1) AS real_name_status
         FROM sys_user u
-        LEFT JOIN user_author_capability uac ON uac.user_id = u.user_id
-        LEFT JOIN sys_user op ON op.user_id = uac.operator_id
         WHERE <include refid="managedUserTypeFilter"/>
           AND u.del_flag = '0'
         <if test="keyword != null and keyword != ''">
@@ -107,9 +92,6 @@
                   WHERE rna.user_id = u.user_id
                   ORDER BY rna.id DESC
                   LIMIT 1) = #{realNameStatus}
-        </if>
-        <if test="authorCapability != null">
-            AND COALESCE(uac.enabled, 0) = #{authorCapability}
         </if>
         <if test="roleCode != null and roleCode != ''">
             AND EXISTS (
@@ -149,11 +131,7 @@
                FROM user_real_name_auth rna
               WHERE rna.user_id = u.user_id
               ORDER BY rna.id DESC
-              LIMIT 1) AS real_name_status,
-            (SELECT uac.enabled
-               FROM user_author_capability uac
-              WHERE uac.user_id = u.user_id
-              LIMIT 1) AS author_capability
+              LIMIT 1) AS real_name_status
         FROM sys_user u
         WHERE u.user_id = #{userId}
           AND <include refid="managedUserTypeFilter"/>
@@ -200,20 +178,6 @@
         ) latest ON latest.max_id = rna.id
     </select>
 
-    <!-- 批量装配：作者能力开关 -->
-    <resultMap id="AppUserCapabilityRowMap" type="com.smartscript.platform.user.domain.admin.AppUserCapabilityRow">
-        <result property="userId" column="user_id"/>
-        <result property="enabled" column="enabled"/>
-    </resultMap>
-
-    <select id="selectAuthorCapabilityByUserIds" resultMap="AppUserCapabilityRowMap">
-        SELECT uac.user_id AS user_id, uac.enabled AS enabled
-        FROM user_author_capability uac
-        WHERE uac.user_id IN
-        <foreach collection="userIds" item="id" open="(" separator="," close=")">
-            #{id}
-        </foreach>
-    </select>
 
     <!-- 账号域判定：仅 01/02/03 且未删除才有值，作为写操作的前置闸门 -->
     <select id="selectManagedUserId" resultType="java.lang.Long">

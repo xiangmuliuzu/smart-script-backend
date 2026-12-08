@@ -25,9 +25,9 @@ class AdminPaginationCleanupTest
     {
         var service = mock(AppUserAdminService.class);
         when(service.page(anyMap())).thenThrow(AppAdminException.badRequest("invalid filter"));
-        var controller = new AdminUserCenterController(service, null, null, null, null, null, null, null, null);
+        var controller = new AdminUserCenterController(service, null, null, null, null, null, null);
         assertThrows(AppAdminException.class, () -> controller.listAppUsers(Map.of(
-                "pageNum", "1", "pageSize", "10", "authorCapability", "invalid")));
+                "pageNum", "1", "pageSize", "10", "realNameStatus", "invalid")));
         assertNull(PageHelper.getLocalPage(), "Rejected filters must not leak pagination across servlet requests");
     }
 }

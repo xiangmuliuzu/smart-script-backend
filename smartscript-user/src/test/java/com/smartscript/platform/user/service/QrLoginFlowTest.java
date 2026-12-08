@@ -90,26 +90,21 @@ class QrLoginFlowTest
                 "jti-" + userId, "token");
     }
 
-    private CurrentUserDto creator(long userId, boolean authorCapability)
+    private CurrentUserDto creator(long userId)
     {
         CurrentUserDto dto = new CurrentUserDto();
         dto.setUserId(userId);
         dto.setUserType("02");
         dto.setNickname("编剧甲");
-        dto.setAuthorCapability(authorCapability);
         return dto;
     }
 
-    private void stubOwner(long userId, boolean authorCapability)
+    private void stubOwner(long userId)
     {
-        when(authService.me(any())).thenAnswer(i ->
-        {
-            AppIdentityContext ctx = i.getArgument(0);
-            return creator(ctx.getUserId(), ctx.getUserId() == userId && authorCapability);
-        });
+        when(authService.me(any())).thenAnswer(i -> creator(userId));
         AuthSessionDto session = new AuthSessionDto();
         session.setToken("issued-token");
-        session.setUser(creator(userId, authorCapability));
+        session.setUser(creator(userId));
         when(authService.issueQrLoginSession(any(), anyString())).thenReturn(session);
     }
 
@@ -170,23 +165,19 @@ class QrLoginFlowTest
     }
 
     @Test
-    void confirmKeepsTicketScannedWhenCreatorCapabilityMissing()
+    void creatorPortalAdmitsRealNameUnverifiedAccount()
     {
+        // 创作者端登录只看账号域：实名未通过也可登录，创作功能由端内按实名拦截。
         String qr = createTicket();
         service.scan(identity(7L, "编剧甲"), qr);
-        when(authService.me(any())).thenAnswer(i -> creator(7L, false));
-
-        AppAuthException error = assertThrows(AppAuthException.class,
-                () -> service.confirm(identity(7L, "编剧甲"), qr));
-        assertEquals(AppAuthErrorCodes.DOMAIN_OR_PERMISSION, error.getCode());
-        // 准入失败不得把票据推进到 CONFIRMED，否则 PC 会拿到一张永远签不出令牌的票。
-        assertEquals(QrLoginTicket.STATUS_SCANNED, service.poll(qr, "10.0.0.1").get("status"));
+        when(authService.me(any())).thenAnswer(i -> creator(7L));
+        assertEquals(QrLoginTicket.STATUS_CONFIRMED, service.confirm(identity(7L, "编剧甲"), qr).get("status"));
     }
 
     @Test
     void confirmDoesNotIssueTokenUntilPollAndPollIsSingleUse()
     {
-        stubOwner(7L, true);
+        stubOwner(7L);
         String qr = createTicket();
         service.scan(identity(7L, "编剧甲"), qr);
         service.confirm(identity(7L, "编剧甲"), qr);
@@ -245,13 +236,13 @@ class QrLoginFlowTest
     }
 
     @Test
-    void enterprisePortalSkipsCreatorCapability()
+    void enterprisePortalAdmitsManagedAccount()
     {
-        when(authService.me(any())).thenAnswer(i -> creator(9L, false));
+        when(authService.me(any())).thenAnswer(i -> creator(9L));
         Map<String, Object> created = service.create(QrLoginTicket.PORTAL_ENTERPRISE, "Edge 130", "macOS");
         String qr = (String) created.get("qrToken");
         service.scan(identity(9L, "采购甲"), qr);
-        // 企业端只要普通用户账号，不要求创作者能力。
+        // 企业端只要普通用户账号。
         assertEquals(QrLoginTicket.STATUS_CONFIRMED, service.confirm(identity(9L, "采购甲"), qr).get("status"));
     }
 

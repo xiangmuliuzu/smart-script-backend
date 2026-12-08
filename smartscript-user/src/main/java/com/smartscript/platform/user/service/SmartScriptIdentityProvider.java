@@ -43,12 +43,12 @@ public class SmartScriptIdentityProvider implements IdentityProvider
         if (app == null)
         {
             // 后台线程（批量生成队列）：没有 HTTP 安全上下文，由任务线程绑定发起人。
-            // 队列在自己的作品上执行，作者能力按 true 放行；接口层的归属校验在提交时已完成。
+            // 队列在自己的作品上执行，按实名已通过放行；接口层的归属校验在提交时已完成。
             Long backgroundUserId = BackgroundIdentity.get();
             if (backgroundUserId != null)
             {
                 return IdentityContext.authenticated(backgroundUserId, "01", "0",
-                        List.of(), List.of(), IdentityContext.REAL_NAME_APPROVED, true);
+                        List.of(), List.of(), IdentityContext.REAL_NAME_APPROVED);
             }
             // 无 App 身份（公开接口的游客请求，或 PC 凭证）：按游客处理
             return IdentityContext.guest();
@@ -96,7 +96,7 @@ public class SmartScriptIdentityProvider implements IdentityProvider
         return authentication instanceof AppIdentityContext app ? app : null;
     }
 
-    /** 角色、权限与作者能力只在首次解析时查库。 */
+    /** 角色与权限只在首次解析时查库；实名状态取自安全上下文。 */
     private IdentityContext resolve(AppIdentityContext app)
     {
         Long userId = app.getUserId();
@@ -108,8 +108,7 @@ public class SmartScriptIdentityProvider implements IdentityProvider
                 app.getUserStatus(),
                 roleCodes,
                 permissionCodes,
-                app.getRealNameStatus(),
-                Boolean.TRUE.equals(identityMapper.selectAuthorCapabilityEnabled(userId)));
+                app.getRealNameStatus());
     }
 
 }

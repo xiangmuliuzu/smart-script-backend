@@ -33,7 +33,7 @@ public final class IdentityContext
     public static final String REAL_NAME_REJECTED = "REJECTED";
 
     private static final IdentityContext GUEST = new IdentityContext(
-            null, false, null, null, List.of(), List.of(), REAL_NAME_NOT_SUBMITTED, false);
+            null, false, null, null, List.of(), List.of(), REAL_NAME_NOT_SUBMITTED);
 
     private final Long userId;
     private final boolean authenticated;
@@ -42,11 +42,9 @@ public final class IdentityContext
     private final List<String> roleCodes;
     private final List<String> permissionCodes;
     private final String realNameStatus;
-    private final boolean authorCapability;
 
     private IdentityContext(Long userId, boolean authenticated, String accountType, String userStatus,
-            List<String> roleCodes, List<String> permissionCodes, String realNameStatus,
-            boolean authorCapability)
+            List<String> roleCodes, List<String> permissionCodes, String realNameStatus)
     {
         this.userId = userId;
         this.authenticated = authenticated;
@@ -56,7 +54,6 @@ public final class IdentityContext
         this.permissionCodes = immutable(permissionCodes);
         this.realNameStatus = realNameStatus == null || realNameStatus.isBlank()
                 ? REAL_NAME_NOT_SUBMITTED : realNameStatus;
-        this.authorCapability = authorCapability;
     }
 
     /**
@@ -78,18 +75,16 @@ public final class IdentityContext
      * @param roleCodes        角色编码，用于授权
      * @param permissionCodes  权限标识，用于接口与按钮级授权
      * @param realNameStatus   实名状态，用于业务准入
-     * @param authorCapability 是否具备作者能力
      */
     public static IdentityContext authenticated(Long userId, String accountType, String userStatus,
-            List<String> roleCodes, List<String> permissionCodes, String realNameStatus,
-            boolean authorCapability)
+            List<String> roleCodes, List<String> permissionCodes, String realNameStatus)
     {
         if (userId == null)
         {
             throw new IllegalArgumentException("authenticated identity requires userId");
         }
         return new IdentityContext(userId, true, accountType, userStatus, roleCodes, permissionCodes,
-                realNameStatus, authorCapability);
+                realNameStatus);
     }
 
     public Long getUserId()
@@ -131,11 +126,6 @@ public final class IdentityContext
     public String getRealNameStatus()
     {
         return realNameStatus;
-    }
-
-    public boolean isAuthorCapability()
-    {
-        return authorCapability;
     }
 
     /** 账号是否处于可用状态（未登录时恒为 false）。 */

@@ -32,12 +32,11 @@ import com.smartscript.platform.user.constant.AppAdminConstants;
  * 自由字符串一律指纹、受控枚举仅留契约值、整数数组元素一律指纹（数字元素同样不可信）。
  *
  * 值级残余收敛（第 14 批，H-07）：其余写接口的非枚举字段——用户状态 {@code status}、实名审核
- * {@code decision}/{@code expectedStatus}、反馈处理 {@code action}/{@code expectedStatus}、
- * 作者能力 {@code enabled}——同样不判定值敏感性（实测合成令牌原样进入 {@code oper_param}，
+ * {@code decision}/{@code expectedStatus}、反馈处理 {@code action}/{@code expectedStatus}
+ * ——同样不判定值敏感性（实测合成令牌原样进入 {@code oper_param}，
  * 见第 14 批记录 §2）。控制器在业务读取之后调用 {@link #sanitizeStatusChangeLog} /
- * {@link #sanitizeCreatorApplyDecisionLog} / {@link #sanitizeAuthorCapabilityLog} /
- * {@link #sanitizeFeedbackHandleLog}：受控枚举/布尔仅保留契约值与业务可解析值，
- * 其余取值一律不可逆指纹。
+ * {@link #sanitizeRealNameDecisionLog} / {@link #sanitizeFeedbackHandleLog}：
+ * 受控枚举仅保留契约值与业务可解析值，其余取值一律不可逆指纹。
  *
  * 约束与边界：
  *   - 契约字段名全部取自 {@link AppAdminAuditParams}（即契约 §5 原文名），未新增、未改名。
@@ -58,8 +57,9 @@ public final class AdminAuditParamProjection
     /** 3. `PUT /api/v1/admin/app-users/{userId}/roles`（契约 §5.1）。 */
     public static final String[] APP_USER_ROLES = { AppAdminAuditParams.ROLE_IDS, AppAdminAuditParams.REASON };
 
-    /** 5. `PUT /api/v1/admin/author-capabilities/{userId}`（契约 §5.3）。 */
-    public static final String[] AUTHOR_CAPABILITY = { AppAdminAuditParams.ENABLED, AppAdminAuditParams.REASON };
+    /** 4. `PUT /api/v1/admin/real-name-applications/{applicationId}/decision`（契约 §5.2）。 */
+    public static final String[] REAL_NAME_DECISION = { AppAdminAuditParams.DECISION,
+            AppAdminAuditParams.REJECT_REASON, AppAdminAuditParams.EXPECTED_STATUS };
 
     /** 6. `POST /api/v1/admin/notifications`（契约 §5.4）。 */
     public static final String[] NOTIFICATION_CREATE = { AppAdminAuditParams.REQUEST_ID, AppAdminAuditParams.TYPE,
@@ -69,10 +69,6 @@ public final class AdminAuditParamProjection
     /** 7. `PUT /api/v1/admin/feedback/{feedbackId}/handle`（契约 §5.5）。 */
     public static final String[] FEEDBACK_HANDLE = { AppAdminAuditParams.ACTION, AppAdminAuditParams.REPLY,
             AppAdminAuditParams.EXPECTED_STATUS };
-
-    /** 8. `PUT /api/v1/admin/creator-applications/{applicationId}/decision`（契约 §5.6）。 */
-    public static final String[] CREATOR_APPLY_DECISION = { AppAdminAuditParams.DECISION,
-            AppAdminAuditParams.REJECT_REASON, AppAdminAuditParams.EXPECTED_STATUS };
 
     /**
      * 消息创建接口中**客户端可控的自由字符串**字段（契约 §5.4）：日志中只记录不可逆指纹。
@@ -132,15 +128,6 @@ public final class AdminAuditParamProjection
      * 取值为反馈状态机 `SUBMITTED/PROCESSING/REPLIED/CLOSED`）。
      */
     public static final String[] FEEDBACK_EXPECTED_LOG_ENUM = { AppAdminAuditParams.EXPECTED_STATUS };
-
-    /**
-     * 作者能力接口中**契约类型为布尔的字段**（契约 §5.3 `enabled`）。
-     *
-     * 第 14 批：仅布尔值保持可读；其余取值（任意字符串/数字/数组）可承载令牌或 PII，一律指纹化。
-     * H14-REV-02 复核收紧：字符串 {@code "true"/"false"} 已随契约类型闸门一并拒绝（业务 400），
-     * 日志投影同步收窄为仅布尔可读——可读集与契约可接受集保持一致。
-     */
-    public static final String[] AUTHOR_CAPABILITY_LOG_BOOL = { AppAdminAuditParams.ENABLED };
 
     /** 契约 §5.4 允许的消息类型枚举值（与 {@code UserNotificationAdminService.isKnownType} 同源常量）。 */
     private static final Set<String> NOTIFICATION_TYPES = Set.of(
@@ -325,22 +312,25 @@ public final class AdminAuditParamProjection
     }
 
     /**
-     * 作者能力接口日志投影的**值级默认拒绝**（第 14 批）。
+     * 实名审核接口日志投影的**值级默认拒绝**（契约 §5.2）。
      *
-     * <p>契约 §5.3 的 {@code enabled} 为布尔：仅 {@code Boolean} 取值保持可读；
-     * 其余取值（任意字符串/数字）可承载令牌或 PII，一律指纹化（H14-REV-02 复核收紧后
-     * 字符串 {@code "true"/"false"} 也会被业务侧 400 拒绝，日志中同样以指纹记录）。
-     * {@code reason} 仍由接口 {@code excludeParamNames} 排除。必须在业务读取之后调用。</p>
+     * <p>{@code decision} 仅保留 {@code APPROVE/REJECT}、{@code expectedStatus}
+     * 仅保留固定的 {@code PENDING}；其余取值一律指纹化。
+     * {@code rejectReason} 仍由接口 {@code excludeParamNames} 排除。必须在业务读取之后调用。</p>
      */
-    public static void sanitizeAuthorCapabilityLog(Map<String, Object> body)
+    public static void sanitizeRealNameDecisionLog(Map<String, Object> body)
     {
         if (body == null || body.isEmpty())
         {
             return;
         }
-        for (String key : AUTHOR_CAPABILITY_LOG_BOOL)
+        for (String key : DECISION_LOG_ENUM)
         {
-            fingerprintNonContractBoolean(body, key);
+            fingerprintNonContractEnum(body, key, REAL_NAME_DECISIONS);
+        }
+        for (String key : REAL_NAME_EXPECTED_LOG_ENUM)
+        {
+            fingerprintNonContractEnum(body, key, REAL_NAME_EXPECTED);
         }
     }
 
@@ -367,29 +357,6 @@ public final class AdminAuditParamProjection
         }
     }
 
-    /**
-     * 创作者申请审核接口日志投影的**值级默认拒绝**（契约 §5.6）。
-     *
-     * <p>与实名审核同口径：{@code decision} 仅保留 {@code APPROVE/REJECT}、
-     * {@code expectedStatus} 仅保留固定的 {@code PENDING}；其余取值一律指纹化。
-     * {@code rejectReason} 仍由接口 {@code excludeParamNames} 排除。必须在业务读取之后调用。</p>
-     */
-    public static void sanitizeCreatorApplyDecisionLog(Map<String, Object> body)
-    {
-        if (body == null || body.isEmpty())
-        {
-            return;
-        }
-        for (String key : DECISION_LOG_ENUM)
-        {
-            fingerprintNonContractEnum(body, key, REAL_NAME_DECISIONS);
-        }
-        for (String key : REAL_NAME_EXPECTED_LOG_ENUM)
-        {
-            fingerprintNonContractEnum(body, key, REAL_NAME_EXPECTED);
-        }
-    }
-
     /** 仅保留允许集中的枚举常量；非法枚举、非字符串或数组取值一律指纹。 */
     private static void fingerprintNonContractEnum(Map<String, Object> body, String key, Set<String> allowed)
     {
@@ -398,17 +365,6 @@ public final class AdminAuditParamProjection
         {
             body.put(key, FINGERPRINT_PREFIX + fingerprint(String.valueOf(value)));
         }
-    }
-
-    /** 仅保留布尔值（契约 §5.3 可接受集）；其余取值（含 {@code "true"/"false"} 字符串）一律指纹。 */
-    private static void fingerprintNonContractBoolean(Map<String, Object> body, String key)
-    {
-        Object value = body.get(key);
-        if (value == null || value instanceof Boolean)
-        {
-            return;
-        }
-        body.put(key, FINGERPRINT_PREFIX + fingerprint(String.valueOf(value)));
     }
 
     /** SHA-256 前 {@value #FINGERPRINT_HEX_LENGTH} 位十六进制；不可逆，仅用于日志关联。 */

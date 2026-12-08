@@ -238,7 +238,7 @@ public class QrLoginService
         return trimmed.length() <= max ? trimmed : trimmed.substring(0, max);
     }
 
-    /** 登录端准入：与 web 端 assertUser 同一套口径（账号域 + 作者能力）。 */
+    /** 登录端准入：与 web 端 assertUser 同一套口径（账号域；创作者端只要求实名，创作功能在端内拦截）。 */
     private static void checkPortalAdmission(String portal, CurrentUserDto user)
     {
         if (user == null || user.getUserId() == null)
@@ -250,11 +250,6 @@ public class QrLoginService
         {
             throw new AppAuthException(AppAuthErrorCodes.DOMAIN_OR_PERMISSION, 403,
                     "请使用普通用户账号登录，管理员请前往运维管理端");
-        }
-        if (QrLoginTicket.PORTAL_CREATOR.equals(portal) && !user.isAuthorCapability())
-        {
-            throw new AppAuthException(AppAuthErrorCodes.DOMAIN_OR_PERMISSION, 403,
-                    "账号未开通创作者能力，暂时无法登录创作者端");
         }
     }
 }

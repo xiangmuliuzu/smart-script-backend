@@ -54,7 +54,6 @@ public class DashboardService {
         quick.add(quickItem("印章审核", num(row, "pendingSeals"), "待审核", "/copyright/seals"));
         quick.add(quickItem("提现审核", num(row, "pendingWithdraws"), "待审核", "/copyright/withdraw-review"));
         quick.add(quickItem("实名审核", num(row, "pendingUsers"), "待审核", "/appuser/realname"));
-        quick.add(quickItem("创作者审核", num(row, "pendingCreators"), "待审核", "/appuser/creator-apply"));
 
         // 作品状态分布
         List<Map<String, Object>> statusList = new ArrayList<>();

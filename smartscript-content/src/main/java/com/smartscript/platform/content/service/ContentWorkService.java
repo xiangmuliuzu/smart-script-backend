@@ -74,7 +74,6 @@ public class ContentWorkService
         summary.put("userId", identity.getUserId());
         summary.put("accountType", identity.getAccountType());
         summary.put("realNameStatus", identity.getRealNameStatus());
-        summary.put("authorCapability", identity.isAuthorCapability());
         summary.put("roleCodes", identity.getRoleCodes());
         summary.put("permissionCodes", identity.getPermissionCodes());
         return summary;

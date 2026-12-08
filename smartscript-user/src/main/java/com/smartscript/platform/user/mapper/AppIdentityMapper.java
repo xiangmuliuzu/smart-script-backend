@@ -26,7 +26,4 @@ public interface AppIdentityMapper
      * 来源 sys_role_menu + sys_menu.perms，只取未停用菜单与未停用/未删除角色。
      */
     List<String> selectPermissionCodes(@Param("userId") Long userId);
-
-    /** 作者能力是否开启；无记录返回 null（由服务层归一为 false）。 */
-    Boolean selectAuthorCapabilityEnabled(@Param("userId") Long userId);
 }

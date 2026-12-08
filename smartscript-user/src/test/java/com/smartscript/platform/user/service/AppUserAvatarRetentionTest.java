@@ -18,7 +18,6 @@ import com.smartscript.platform.user.domain.AppUserRecord;
 import com.smartscript.platform.user.dto.UserProfileUpdateRequest;
 import com.smartscript.platform.user.mapper.AppUserCenterMapper;
 import com.smartscript.platform.user.mapper.AppUserMapper;
-import com.smartscript.platform.user.mapper.AuthorCapabilityAdminMapper;
 
 /**
  * 换头像后回收被替换的旧文件（防止上传目录随换头像无限增长）。
@@ -30,8 +29,7 @@ class AppUserAvatarRetentionTest
 {
     private final AppUserMapper userMapper = Mockito.mock(AppUserMapper.class);
     private final AppUserCenterMapper centerMapper = Mockito.mock(AppUserCenterMapper.class);
-    private final AuthorCapabilityAdminMapper capabilityMapper = Mockito.mock(AuthorCapabilityAdminMapper.class);
-    private final AppUserProfileService service = new AppUserProfileService(userMapper, centerMapper, capabilityMapper);
+    private final AppUserProfileService service = new AppUserProfileService(userMapper, centerMapper);
 
     private String originalProfile;
 

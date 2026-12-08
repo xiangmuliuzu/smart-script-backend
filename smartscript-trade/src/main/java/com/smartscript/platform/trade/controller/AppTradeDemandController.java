@@ -386,15 +386,15 @@ public class AppTradeDemandController
     /**
      * 接单（创作者先到先得，原子抢单）。
      *
-     * <p>前置：已登录 + 已开通创作者资格（403）。不再有押金环节，点一下即完成接单；
+     * <p>前置：已登录 + 实名认证已通过（403）。不再有押金环节，点一下即完成接单；
      * 并发下只有一人命中，其余返回「已被接单」。</p>
      */
     @PostMapping("/{demandId}/claim")
     public AppApiResponse<SysDemand> claim(@PathVariable Long demandId)
     {
-        if (!hasCreatorCapability())
+        if (!hasRealNameApproved())
         {
-            return AppApiResponse.fail(403, "请先开通创作者资格再接单");
+            return AppApiResponse.fail(403, "请先完成实名认证再接单");
         }
         Long userId = currentUserId();
         SysDemand existing = demandService.selectDemandById(demandId);
@@ -415,7 +415,7 @@ public class AppTradeDemandController
     /**
      * 创建/获取「任务会话」（发布者 ↔ 创作者），接单前后均可就本任务沟通。
      *
-     * <p>创作者发起：以本人为创作者，需已开通创作者资格，对方为任务发布者；
+     * <p>创作者发起：以本人为创作者，需已完成实名认证，对方为任务发布者；
      * 发布者发起：须带 targetUserId（要沟通的创作者）。会话按
      * (发布者, 创作者, 任务) 幂等唯一，返回体为会话 VO（含 sessionId）。</p>
      */
@@ -437,7 +437,7 @@ public class AppTradeDemandController
         }
         else
         {
-            if (!hasCreatorCapability()) return AppApiResponse.fail(403, "请先开通创作者资格再沟通");
+            if (!hasRealNameApproved()) return AppApiResponse.fail(403, "请先完成实名认证再沟通");
             creator = userId;
         }
         try
@@ -744,15 +744,15 @@ public class AppTradeDemandController
     }
 
     /**
-     * 接单侧准入：必须是已登录且已开通创作者资格（authorCapability）的用户。
+     * 接单侧准入：必须是已登录且实名认证已通过的用户。
      *
-     * <p>与 content 域 {@code ContentAuthorAccess} 同源：能力由 A 模块每次请求实时查库读取，
-     * 资格被后台关闭后，旧 Token 也无法再接单。发布权已收归管理端，本判定只约束接单侧。</p>
+     * <p>与 content 域 {@code ContentAuthorAccess} 同源：实名状态由 A 模块每次请求读取，
+     * 实名被撤销后旧 Token 也无法再接单。发布权已收归管理端，本判定只约束接单侧。</p>
      */
-    private boolean hasCreatorCapability()
+    private boolean hasRealNameApproved()
     {
         IdentityContext identity = identityProvider.currentIdentity();
-        return identity.isAuthenticated() && identity.isAuthorCapability();
+        return identity.isAuthenticated() && identity.isRealNameApproved();
     }
 
     private static String str(Map<String, Object> map, String key)

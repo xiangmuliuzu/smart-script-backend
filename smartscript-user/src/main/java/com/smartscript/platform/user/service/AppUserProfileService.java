@@ -19,16 +19,12 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import com.ruoyi.framework.storage.ProfileStorageService;
 import com.smartscript.platform.user.constant.AppAuthErrorCodes;
 import com.smartscript.platform.user.constant.AppUserErrorCodes;
-import com.smartscript.platform.user.constant.CreatorSpecialtyDictionary;
 import com.smartscript.platform.user.domain.AppUserRecord;
-import com.smartscript.platform.user.domain.UserCreatorProfile;
-import com.smartscript.platform.user.dto.CreatorProfileDto;
 import com.smartscript.platform.user.dto.UserProfileDto;
 import com.smartscript.platform.user.dto.UserProfileUpdateRequest;
 import com.smartscript.platform.user.exception.AppAuthException;
 import com.smartscript.platform.user.mapper.AppUserCenterMapper;
 import com.smartscript.platform.user.mapper.AppUserMapper;
-import com.smartscript.platform.user.mapper.AuthorCapabilityAdminMapper;
 import com.smartscript.platform.user.util.AppHashes;
 
 /**
@@ -66,24 +62,21 @@ public class AppUserProfileService
 
     private final AppUserMapper userMapper;
     private final AppUserCenterMapper centerMapper;
-    private final AuthorCapabilityAdminMapper capabilityMapper;
     private final ProfileStorageService storage;
 
     @Autowired
     public AppUserProfileService(AppUserMapper userMapper, AppUserCenterMapper centerMapper,
-            AuthorCapabilityAdminMapper capabilityMapper, ProfileStorageService storage)
+            ProfileStorageService storage)
     {
         this.userMapper = userMapper;
         this.centerMapper = centerMapper;
-        this.capabilityMapper = capabilityMapper;
         this.storage = storage;
     }
 
     /** 单元测试保持原构造签名：只清理本地文件。 */
-    public AppUserProfileService(AppUserMapper userMapper, AppUserCenterMapper centerMapper,
-            AuthorCapabilityAdminMapper capabilityMapper)
+    public AppUserProfileService(AppUserMapper userMapper, AppUserCenterMapper centerMapper)
     {
-        this(userMapper, centerMapper, capabilityMapper, ProfileStorageService.localOnly());
+        this(userMapper, centerMapper, ProfileStorageService.localOnly());
     }
 
     public UserProfileDto getProfile(Long userId)
@@ -303,10 +296,9 @@ public class AppUserProfileService
         dto.setEmailMasked(email == null ? null : "***@" + email.substring(email.indexOf('@') + 1));
         dto.setUserType(AppAuthenticationService.normalizeUserType(user.getUserType()));
         dto.setRealNameStatus(realNameStatus(user.getUserId()));
-        // A4 增量：注册时间、账号状态原始代码与创作者资料投影
+        // A4 增量：注册时间、账号状态原始代码
         dto.setRegisteredAt(formatRegisteredAt(user.getCreateTime()));
         dto.setAccountStatus(user.getStatus());
-        dto.setCreatorProfile(creatorProfile(user.getUserId()));
         return dto;
     }
 
@@ -321,50 +313,6 @@ public class AppUserProfileService
             return null;
         }
         return OffsetDateTime.of(createTime, DB_ZONE).format(REGISTERED_AT_FORMAT);
-    }
-
-    /**
-     * 创作者资料投影：无作者能力返回 null；有能力时读 user_creator_profile，
-     * 无资料行也返回对象本身（字段 null / 空列表，由前端显示「未填写」）。
-     * 公开给个人主页复用（他人查看创作者主页时同样展示笔名/擅长）。
-     */
-    public CreatorProfileDto creatorProfile(Long userId)
-    {
-        Boolean enabled = capabilityMapper.selectEnabledByUserId(userId);
-        if (enabled == null || !enabled)
-        {
-            return null;
-        }
-        CreatorProfileDto dto = new CreatorProfileDto();
-        UserCreatorProfile row = centerMapper.selectCreatorProfile(userId);
-        if (row == null)
-        {
-            dto.setSpecialties(new ArrayList<>());
-            return dto;
-        }
-        dto.setPenName(emptyToNull(row.getPenName()));
-        dto.setSpecialties(specialties(row.getSpecialties()));
-        dto.setIntroduction(emptyToNull(row.getProfileIntro()));
-        return dto;
-    }
-
-    /**
-     * 擅长类型代码解析为 {code, name}：代码按逗号/空白拆分、去空、去重；
-     * 类型字典来源待项目确认，未登记代码的 name 回退为代码本身。
-     */
-    static List<CreatorProfileDto.Specialty> specialties(String raw)
-    {
-        List<CreatorProfileDto.Specialty> result = new ArrayList<>();
-        if (raw == null || raw.isBlank())
-        {
-            return result;
-        }
-        Arrays.stream(raw.split("[,，\\s]+"))
-                .map(String::trim)
-                .filter(code -> !code.isEmpty())
-                .distinct()
-                .forEach(code -> result.add(new CreatorProfileDto.Specialty(code, CreatorSpecialtyDictionary.nameOf(code))));
-        return result;
     }
 
     private String realNameStatus(Long userId)

@@ -35,7 +35,7 @@ class ContentWorkServiceTest
     {
         IdentityContext identity = IdentityContext.authenticated(
                 321L, "02", "0", List.of("author"), List.of("content:work:query"),
-                IdentityContext.REAL_NAME_APPROVED, true);
+                IdentityContext.REAL_NAME_APPROVED);
         Map<String, Object> result = service(identity).identityBlock();
         @SuppressWarnings("unchecked")
         Map<String, Object> summary = (Map<String, Object>) result.get("identity");
@@ -44,7 +44,6 @@ class ContentWorkServiceTest
         assertEquals(321L, summary.get("userId"));
         assertEquals("02", summary.get("accountType"));
         assertEquals(IdentityContext.REAL_NAME_APPROVED, summary.get("realNameStatus"));
-        assertEquals(Boolean.TRUE, summary.get("authorCapability"));
         assertEquals(List.of("author"), summary.get("roleCodes"));
     }
 
@@ -52,7 +51,7 @@ class ContentWorkServiceTest
     void identityBlockOmitsSensitiveFields()
     {
         IdentityContext identity = IdentityContext.authenticated(
-                321L, "01", "0", List.of(), List.of(), IdentityContext.REAL_NAME_NOT_SUBMITTED, false);
+                321L, "01", "0", List.of(), List.of(), IdentityContext.REAL_NAME_NOT_SUBMITTED);
         Map<String, Object> result = service(identity).identityBlock();
         @SuppressWarnings("unchecked")
         Map<String, Object> summary = (Map<String, Object>) result.get("identity");
@@ -69,7 +68,7 @@ class ContentWorkServiceTest
     void identityBlockUsesUserIdFromIdentityNotFromRequest()
     {
         IdentityContext identity = IdentityContext.authenticated(
-                654L, "01", "0", List.of(), List.of(), IdentityContext.REAL_NAME_NOT_SUBMITTED, false);
+                654L, "01", "0", List.of(), List.of(), IdentityContext.REAL_NAME_NOT_SUBMITTED);
         Map<String, Object> result = service(identity).identityBlock();
 
         assertEquals(654L, result.get("ownerUserId"));
@@ -83,21 +82,21 @@ class ContentWorkServiceTest
         // 有角色但未实名：准入未通过（downloadable=false），且角色不影响该判定
         IdentityContext withRole = IdentityContext.authenticated(
                 1L, "01", "0", List.of("author"), List.of("content:work:query"),
-                IdentityContext.REAL_NAME_NOT_SUBMITTED, false);
+                IdentityContext.REAL_NAME_NOT_SUBMITTED);
         Map<String, Object> notApproved = service(withRole).identityBlock();
         assertEquals(Boolean.FALSE, notApproved.get("downloadable"));
         assertEquals(Boolean.TRUE, notApproved.get("realNameRequired"));
 
         // 已实名但无角色：准入通过
         IdentityContext approved = IdentityContext.authenticated(
-                2L, "01", "0", List.of(), List.of(), IdentityContext.REAL_NAME_APPROVED, false);
+                2L, "01", "0", List.of(), List.of(), IdentityContext.REAL_NAME_APPROVED);
         Map<String, Object> ok = service(approved).identityBlock();
         assertEquals(Boolean.TRUE, ok.get("downloadable"));
         assertEquals(Boolean.FALSE, ok.get("realNameRequired"));
 
         // 审核中不算通过
         IdentityContext pending = IdentityContext.authenticated(
-                3L, "01", "0", List.of(), List.of(), IdentityContext.REAL_NAME_PENDING, false);
+                3L, "01", "0", List.of(), List.of(), IdentityContext.REAL_NAME_PENDING);
         assertEquals(Boolean.FALSE, service(pending).identityBlock().get("downloadable"));
     }
 

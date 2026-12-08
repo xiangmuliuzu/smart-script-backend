@@ -34,7 +34,7 @@ class DemandDetailGuestViewTest
         IdentityProvider identityProvider = mock(IdentityProvider.class);
         when(identityProvider.currentIdentity()).thenReturn(authenticated
                 ? IdentityContext.authenticated(9001L, "personal", "00", List.of(), List.of(),
-                        IdentityContext.REAL_NAME_NOT_SUBMITTED, true)
+                        IdentityContext.REAL_NAME_APPROVED)
                 : IdentityContext.guest());
         return new AppTradeDemandController(service, identityProvider, mock(ChatService.class));
     }

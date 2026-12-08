@@ -24,8 +24,6 @@ import com.smartscript.platform.user.dto.PhoneChangeVerifyRequest;
 import com.smartscript.platform.user.dto.PhoneStepUpResult;
 import com.smartscript.platform.user.dto.RealNameStatusDto;
 import com.smartscript.platform.user.dto.RealNameSubmitRequest;
-import com.smartscript.platform.user.dto.CreatorApplyStatusDto;
-import com.smartscript.platform.user.dto.CreatorApplySubmitRequest;
 import com.smartscript.platform.user.dto.UserProfileDto;
 import com.smartscript.platform.user.dto.UserProfileUpdateRequest;
 import com.smartscript.platform.user.dto.UserPublicProfileDto;
@@ -35,7 +33,6 @@ import com.smartscript.platform.user.security.AppIdentityContext;
 import com.smartscript.platform.user.service.AppFileUploadService;
 import com.smartscript.platform.user.service.AppPhoneChangeService;
 import com.smartscript.platform.user.service.AppRealNameService;
-import com.smartscript.platform.user.service.CreatorApplyService;
 import com.smartscript.platform.user.service.UserBlockService;
 import com.smartscript.platform.user.service.UserSocialService;
 import com.smartscript.platform.user.service.AppUserProfileService;
@@ -62,7 +59,6 @@ public class AppUserController
     private final AppPhoneChangeService phoneChangeService;
     private final UserMessageService messageService;
     private final AppFileUploadService uploadService;
-    private final CreatorApplyService creatorApplyService;
     private final UserSocialService socialService;
     private final UserBlockService blockService;
 
@@ -71,7 +67,6 @@ public class AppUserController
             AppPhoneChangeService phoneChangeService,
             UserMessageService messageService,
             AppFileUploadService uploadService,
-            CreatorApplyService creatorApplyService,
             UserSocialService socialService,
             UserBlockService blockService)
     {
@@ -80,7 +75,6 @@ public class AppUserController
         this.phoneChangeService = phoneChangeService;
         this.messageService = messageService;
         this.uploadService = uploadService;
-        this.creatorApplyService = creatorApplyService;
         this.socialService = socialService;
         this.blockService = blockService;
     }
@@ -145,23 +139,6 @@ public class AppUserController
         request.setRealName(name);
         request.setIdNumber(idNumber);
         return AppApiResponse.ok(realNameService.submitWithMaterials(currentUserId(), request, front, back));
-    }
-
-    // ------------------------------------------------------------------
-    // 创作者申请（§1.6）
-    // ------------------------------------------------------------------
-
-    @GetMapping("/me/creator-application")
-    public AppApiResponse<CreatorApplyStatusDto> creatorApplication()
-    {
-        return AppApiResponse.ok(creatorApplyService.getStatus(currentUserId()));
-    }
-
-    @PostMapping("/me/creator-application")
-    public AppApiResponse<CreatorApplyStatusDto> submitCreatorApplication(
-            @Valid @RequestBody CreatorApplySubmitRequest request)
-    {
-        return AppApiResponse.ok(creatorApplyService.submit(currentUserId(), request));
     }
 
     // ------------------------------------------------------------------

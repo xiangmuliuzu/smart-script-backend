@@ -33,7 +33,7 @@ class ContentAuthorAccessTest
     static class SecurityConfig { }
 
     @Test
-    void liveCapabilityProtectsCreationChapterEditingAndPublishing() throws Exception
+    void realNameApprovalProtectsCreationChapterEditingAndPublishing() throws Exception
     {
         IdentityProvider identities = mock(IdentityProvider.class);
         IAppWorkManageService works = mock(IAppWorkManageService.class);
@@ -50,8 +50,8 @@ class ContentAuthorAccessTest
             SecurityContextHolder.getContext().setAuthentication(
                     new UsernamePasswordAuthenticationToken("app-user", "token", List.of()));
             var controller = context.getBean(AppWorkManageController.class);
-            // 即便账号类型为创作者、有 author 角色，未开通或已关闭能力也必须拒绝。
-            when(identities.currentIdentity()).thenReturn(identity("02", false));
+            // 即便账号类型为创作者、有 author 角色，实名未通过也必须拒绝。
+            when(identities.currentIdentity()).thenReturn(identity("02", IdentityContext.REAL_NAME_NOT_SUBMITTED));
             assertThrows(AuthorizationDeniedException.class, () -> controller.create(Map.of()));
             verifyNoInteractions(works);
             assertThrows(AuthorizationDeniedException.class, () -> context.getBean(AppUserWorkController.class).submit(1L));
@@ -61,11 +61,11 @@ class ContentAuthorAccessTest
                     .setControllerAdvice(new ContentAuthorExceptionHandler()).build()
                     .perform(post("/api/v1/content/works").contentType("application/json").content("{}"))
                     .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.message").value("请先申请开通创作者能力"));
-            // 普通账号开通能力即可创作；无需改写账号类型。
-            when(identities.currentIdentity()).thenReturn(identity("01", true));
+                    .andExpect(jsonPath("$.message").value("请先完成实名认证"));
+            // 普通账号实名通过即可创作；无需改写账号类型。
+            when(identities.currentIdentity()).thenReturn(identity("01", IdentityContext.REAL_NAME_APPROVED));
             assertTrue(context.getBean(ContentAuthorAccess.class).allowed());
-            when(identities.currentIdentity()).thenReturn(identity("01", false));
+            when(identities.currentIdentity()).thenReturn(identity("01", IdentityContext.REAL_NAME_PENDING));
             assertThrows(AuthorizationDeniedException.class, () -> controller.create(Map.of()));
         }
         finally
@@ -74,8 +74,8 @@ class ContentAuthorAccessTest
         }
     }
 
-    private static IdentityContext identity(String type, boolean enabled)
+    private static IdentityContext identity(String type, String realNameStatus)
     {
-        return IdentityContext.authenticated(1L, type, "0", List.of("author"), List.of(), "APPROVED", enabled);
+        return IdentityContext.authenticated(1L, type, "0", List.of("author"), List.of(), realNameStatus);
     }
 }

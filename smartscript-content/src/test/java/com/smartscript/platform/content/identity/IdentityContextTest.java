@@ -33,7 +33,6 @@ class IdentityContextTest
         assertNull(guest.getAccountType());
         assertNull(guest.getUserStatus());
         assertEquals(IdentityContext.REAL_NAME_NOT_SUBMITTED, guest.getRealNameStatus());
-        assertFalse(guest.isAuthorCapability());
         assertFalse(guest.isActive());
         assertTrue(guest.getRoleCodes().isEmpty());
         assertTrue(guest.getPermissionCodes().isEmpty());
@@ -50,7 +49,7 @@ class IdentityContextTest
     void authenticatedRequiresUserId()
     {
         assertThrows(IllegalArgumentException.class, () -> IdentityContext.authenticated(
-                null, "01", "0", List.of(), List.of(), IdentityContext.REAL_NAME_NOT_SUBMITTED, false));
+                null, "01", "0", List.of(), List.of(), IdentityContext.REAL_NAME_NOT_SUBMITTED));
     }
 
     @Test
@@ -58,7 +57,7 @@ class IdentityContextTest
     {
         IdentityContext identity = IdentityContext.authenticated(
                 42L, "02", "0", List.of("author"), List.of("content:work:query", "content:work:add"),
-                IdentityContext.REAL_NAME_APPROVED, true);
+                IdentityContext.REAL_NAME_APPROVED);
         assertEquals(42L, identity.getUserId());
         assertTrue(identity.isAuthenticated());
         assertFalse(identity.isGuest());
@@ -67,7 +66,6 @@ class IdentityContextTest
         assertEquals(List.of("author"), identity.getRoleCodes());
         assertEquals(2, identity.getPermissionCodes().size());
         assertEquals(IdentityContext.REAL_NAME_APPROVED, identity.getRealNameStatus());
-        assertTrue(identity.isAuthorCapability());
         assertTrue(identity.isActive());
     }
 
@@ -76,19 +74,19 @@ class IdentityContextTest
     {
         // 有角色但未实名：授权通过、业务准入不通过
         IdentityContext withRoleNoRealName = IdentityContext.authenticated(
-                1L, "01", "0", List.of("author"), List.of(), IdentityContext.REAL_NAME_NOT_SUBMITTED, false);
+                1L, "01", "0", List.of("author"), List.of(), IdentityContext.REAL_NAME_NOT_SUBMITTED);
         assertTrue(withRoleNoRealName.hasRole("author"));
         assertFalse(withRoleNoRealName.isRealNameApproved());
 
         // 已实名但无角色：准入通过、没有该角色
         IdentityContext realNameNoRole = IdentityContext.authenticated(
-                2L, "01", "0", List.of(), List.of(), IdentityContext.REAL_NAME_APPROVED, false);
+                2L, "01", "0", List.of(), List.of(), IdentityContext.REAL_NAME_APPROVED);
         assertTrue(realNameNoRole.isRealNameApproved());
         assertFalse(realNameNoRole.hasRole("author"));
 
         // 待审核不算通过
         IdentityContext pending = IdentityContext.authenticated(
-                3L, "01", "0", List.of(), List.of(), IdentityContext.REAL_NAME_PENDING, false);
+                3L, "01", "0", List.of(), List.of(), IdentityContext.REAL_NAME_PENDING);
         assertFalse(pending.isRealNameApproved());
     }
 
@@ -96,11 +94,11 @@ class IdentityContextTest
     void permissionSupportsRuoYiWildcard()
     {
         IdentityContext identity = IdentityContext.authenticated(
-                7L, "01", "0", List.of(), List.of("*:*:*"), IdentityContext.REAL_NAME_NOT_SUBMITTED, false);
+                7L, "01", "0", List.of(), List.of("*:*:*"), IdentityContext.REAL_NAME_NOT_SUBMITTED);
         assertTrue(identity.hasPermission("content:work:add"));
         IdentityContext scoped = IdentityContext.authenticated(
                 8L, "01", "0", List.of(), List.of("content:work:query"),
-                IdentityContext.REAL_NAME_NOT_SUBMITTED, false);
+                IdentityContext.REAL_NAME_NOT_SUBMITTED);
         assertTrue(scoped.hasPermission("content:work:query"));
         assertFalse(scoped.hasPermission("content:work:add"));
         assertFalse(scoped.hasPermission(null));
@@ -108,18 +106,13 @@ class IdentityContextTest
     }
 
     @Test
-    void statusAndAuthorCapabilityDefaultsAreConservative()
+    void statusDefaultsAreConservative()
     {
         // 停用账号：authenticated 为真但 isActive 为假
         IdentityContext disabled = IdentityContext.authenticated(
-                9L, "01", "1", List.of(), List.of(), IdentityContext.REAL_NAME_NOT_SUBMITTED, false);
+                9L, "01", "1", List.of(), List.of(), IdentityContext.REAL_NAME_NOT_SUBMITTED);
         assertTrue(disabled.isAuthenticated());
         assertFalse(disabled.isActive());
-
-        // 作者能力缺省为 false，不因账号类型推导
-        IdentityContext creator = IdentityContext.authenticated(
-                10L, "02", "0", List.of(), List.of(), IdentityContext.REAL_NAME_NOT_SUBMITTED, false);
-        assertFalse(creator.isAuthorCapability());
     }
 
     @Test
@@ -128,7 +121,7 @@ class IdentityContextTest
         List<String> roles = new ArrayList<>(List.of("author", "  "));
         IdentityContext identity = IdentityContext.authenticated(
                 11L, "01", "0", roles, List.of("content:work:query", ""),
-                IdentityContext.REAL_NAME_NOT_SUBMITTED, false);
+                IdentityContext.REAL_NAME_NOT_SUBMITTED);
         assertEquals(List.of("author"), identity.getRoleCodes());
         assertEquals(List.of("content:work:query"), identity.getPermissionCodes());
         // 修改入参集合不得影响已建上下文
@@ -141,7 +134,7 @@ class IdentityContextTest
     void nullRealNameStatusNormalizesToNotSubmitted()
     {
         IdentityContext identity = IdentityContext.authenticated(
-                12L, "01", "0", null, null, null, false);
+                12L, "01", "0", null, null, null);
         assertEquals(IdentityContext.REAL_NAME_NOT_SUBMITTED, identity.getRealNameStatus());
         assertTrue(identity.getRoleCodes().isEmpty());
         assertTrue(identity.getPermissionCodes().isEmpty());
@@ -152,7 +145,7 @@ class IdentityContextTest
     {
         IdentityContext identity = IdentityContext.authenticated(
                 13L, "01", "0", List.of("author"), List.of("content:work:add"),
-                IdentityContext.REAL_NAME_APPROVED, true);
+                IdentityContext.REAL_NAME_APPROVED);
         String text = identity.toString();
         assertFalse(text.contains("author"), "toString 不得输出角色明细: " + text);
         assertFalse(text.contains("content:work:add"), "toString 不得输出权限明细: " + text);

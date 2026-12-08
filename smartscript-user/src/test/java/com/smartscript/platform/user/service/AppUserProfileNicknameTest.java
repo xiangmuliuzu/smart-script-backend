@@ -11,7 +11,6 @@ import com.smartscript.platform.user.dto.UserProfileUpdateRequest;
 import com.smartscript.platform.user.exception.AppAuthException;
 import com.smartscript.platform.user.mapper.AppUserMapper;
 import com.smartscript.platform.user.mapper.AppUserCenterMapper;
-import com.smartscript.platform.user.mapper.AuthorCapabilityAdminMapper;
 
 class AppUserProfileNicknameTest
 {
@@ -28,7 +27,7 @@ class AppUserProfileNicknameTest
         when(users.selectById(701L)).thenReturn(user);
         when(center.updateNickName(701L, "新名称"))
                 .thenThrow(new DuplicateKeyException("database detail must not be exposed"));
-        AppUserProfileService service = new AppUserProfileService(users, center, mock(AuthorCapabilityAdminMapper.class));
+        AppUserProfileService service = new AppUserProfileService(users, center);
         UserProfileUpdateRequest request = new UserProfileUpdateRequest();
         request.setNickname("  新名称  ");
         request.setBio("新简介");

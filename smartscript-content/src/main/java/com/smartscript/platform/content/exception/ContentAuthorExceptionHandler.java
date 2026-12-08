@@ -20,6 +20,6 @@ public class ContentAuthorExceptionHandler
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<AppApiResponse<Object>> denied(AccessDeniedException exception)
     {
-        return ResponseEntity.status(403).body(AppApiResponse.fail(403, "请先申请开通创作者能力"));
+        return ResponseEntity.status(403).body(AppApiResponse.fail(403, "请先完成实名认证"));
     }
 }

@@ -11,7 +11,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.smartscript.platform.user.constant.AppAdminConstants;
 import com.smartscript.platform.user.constant.AppAdminErrorCodes;
-import com.smartscript.platform.user.domain.admin.AppUserCapabilityRow;
 import com.smartscript.platform.user.domain.admin.AppUserDetail;
 import com.smartscript.platform.user.domain.admin.AppUserRealNameRow;
 import com.smartscript.platform.user.domain.admin.AppUserRoleRow;
@@ -248,22 +247,6 @@ public class AppUserAdminService
             }
             safe.put(e.getKey(), e.getValue());
         }
-        // HTTP 查询参数是字符串；MySQL 会把字符串 "true" 转为 0，必须绑定真实布尔值。
-        Object capability = safe.get("authorCapability");
-        if (capability == null || String.valueOf(capability).isBlank())
-        {
-            safe.remove("authorCapability");
-        }
-        else if (!(capability instanceof Boolean))
-        {
-            String value = String.valueOf(capability).trim();
-            if ("true".equalsIgnoreCase(value) || "1".equals(value))
-                safe.put("authorCapability", true);
-            else if ("false".equalsIgnoreCase(value) || "0".equals(value))
-                safe.put("authorCapability", false);
-            else
-                throw AppAdminException.badRequest(AppAdminErrorCodes.INVALID_PARAM);
-        }
         String requested = params.get("orderByColumn") == null ? null : String.valueOf(params.get("orderByColumn"));
         // 管理员端列表未指定排序时默认按创建时间倒序。
         if (requested == null)
@@ -293,25 +276,6 @@ public class AppUserAdminService
             for (AppUserRealNameRow row : rows)
             {
                 result.put(row.getUserId(), row.getStatus());
-            }
-        }
-        return result;
-    }
-
-    /** 供批量装配复用的作者能力读取。 */
-    public Map<Long, Boolean> authorCapabilities(List<Long> userIds)
-    {
-        Map<Long, Boolean> result = new HashMap<>();
-        if (userIds == null || userIds.isEmpty())
-        {
-            return result;
-        }
-        List<AppUserCapabilityRow> rows = mapper.selectAuthorCapabilityByUserIds(userIds);
-        if (rows != null)
-        {
-            for (AppUserCapabilityRow row : rows)
-            {
-                result.put(row.getUserId(), row.getEnabled());
             }
         }
         return result;

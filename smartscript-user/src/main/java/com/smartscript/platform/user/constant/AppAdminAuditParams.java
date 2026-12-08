@@ -57,12 +57,10 @@ public final class AppAdminAuditParams
     public static final String STATUS = "status";
     /** §5.1 `PUT /app-users/{id}/roles`。 */
     public static final String ROLE_IDS = "roleIds";
-    /** 创作者申请审核的决定。 */
+    /** 审核决定（实名审核使用 APPROVE/REJECT）。 */
     public static final String DECISION = "decision";
     /** §5.2 / §5.5 乐观并发期望状态。 */
     public static final String EXPECTED_STATUS = "expectedStatus";
-    /** §5.3 `PUT /author-capabilities/{id}`。 */
-    public static final String ENABLED = "enabled";
     /** §5.4 `POST /notifications` 幂等键。 */
     public static final String REQUEST_ID = "requestId";
     /** §5.4 消息类型。 */

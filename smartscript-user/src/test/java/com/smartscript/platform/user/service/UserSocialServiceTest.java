@@ -24,10 +24,9 @@ import com.smartscript.platform.user.mapper.UserFollowMapper;
 class UserSocialServiceTest
 {
     private final UserFollowMapper followMapper = Mockito.mock(UserFollowMapper.class);
-    private final AppUserProfileService profileService = Mockito.mock(AppUserProfileService.class);
     private final UserBlockMapper blockMapper = Mockito.mock(UserBlockMapper.class);
     private final UserBlockService blockService = new UserBlockService(blockMapper, followMapper);
-    private final UserSocialService service = new UserSocialService(followMapper, profileService, blockService);
+    private final UserSocialService service = new UserSocialService(followMapper, blockService);
 
     private AppUserRecord user(long id)
     {

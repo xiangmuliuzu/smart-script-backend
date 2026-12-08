@@ -32,7 +32,6 @@ class AdminReviewFindingsRegressionTest
     private static final String[] MAPPER_RESOURCES = {
         "mapper/user/AppUserAdminMapper.xml",
         "mapper/user/RealNameAdminMapper.xml",
-        "mapper/user/AuthorCapabilityAdminMapper.xml",
         "mapper/user/AdminNotificationMapper.xml",
         "mapper/user/AdminFeedbackMapper.xml"
     };
@@ -259,8 +258,6 @@ class AdminReviewFindingsRegressionTest
             "@GetMapping(\"/real-name-applications\")",
             "@GetMapping(\"/real-name-applications/{applicationId}\")",
             "@PutMapping(\"/real-name-applications/{applicationId}/decision\")",
-            "@GetMapping(\"/author-capabilities\")",
-            "@PutMapping(\"/author-capabilities/{userId}\")",
             "@GetMapping(\"/notifications\")",
             "@GetMapping(\"/notifications/{notificationId}\")",
             "@PostMapping(\"/notifications\")",
@@ -416,7 +413,7 @@ class AdminReviewFindingsRegressionTest
     void mapperSetIsComplete() throws Exception
     {
         Configuration configuration = parseAllMappers();
-        assertEquals(5, MAPPER_RESOURCES.length);
+        assertEquals(4, MAPPER_RESOURCES.length);
         assertTrue(configuration.hasStatement(
                 "com.smartscript.platform.user.mapper.AppUserAdminMapper.countNonGrantableRoles"));
     }
