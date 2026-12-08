@@ -11,15 +11,18 @@ import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import com.ruoyi.framework.storage.ProfileStorageService;
 import com.smartscript.platform.content.domain.AiChannel;
 import com.smartscript.platform.content.dto.AppUploadResult;
+import com.smartscript.platform.content.exception.AiQuotaInsufficientException;
 import com.smartscript.platform.content.exception.AiServiceUnavailableException;
 import com.smartscript.platform.content.service.IAiChannelService;
 import com.smartscript.platform.content.service.AppContentFileUploadService;
 import com.smartscript.platform.content.service.ImageGenerationClient;
+import com.smartscript.platform.identity.IdentityProvider;
 
 /**
  * AI 生图服务（E 模块）：把方舟 Seedream 生图收敛到服务端。
@@ -31,6 +34,9 @@ import com.smartscript.platform.content.service.ImageGenerationClient;
  * 参考图（图生图）接受三种写法，统一归一化后透传方舟：
  *   http(s):// 直链原样；data:image 原样；/profile/... 读本机或 MinIO 存储转 data URL
  *   （App 端手里只有转存后的相对地址，让它自己拼绝对 URL 再给方舟是不可达的内网）。
+ *
+ * 积分消耗：每张图固定扣 50 积分，生图成功转存后才扣（与 AI 写作"成功才扣积分"一致），
+ * 调用前只做余额预校验；扣减走 sys_points_account 乐观锁 UPDATE + sys_points_record 流水。
  */
 @Service
 public class AiImageService
@@ -42,6 +48,9 @@ public class AiImageService
 
     private static final int MAX_PROMPT_CHARS = 20000;
 
+    /** 每张生成图固定消耗的积分数 */
+    private static final int POINTS_PER_IMAGE = 50;
+
     private final IAiChannelService channelService;
 
     private final ImageGenerationClient client;
@@ -50,13 +59,20 @@ public class AiImageService
 
     private final ProfileStorageService storage;
 
+    private final IdentityProvider identityProvider;
+
+    private final JdbcTemplate jdbcTemplate;
+
     public AiImageService(IAiChannelService channelService, ImageGenerationClient client,
-            AppContentFileUploadService uploads, ProfileStorageService storage)
+            AppContentFileUploadService uploads, ProfileStorageService storage,
+            IdentityProvider identityProvider, JdbcTemplate jdbcTemplate)
     {
         this.channelService = channelService;
         this.client = client;
         this.uploads = uploads;
         this.storage = storage;
+        this.identityProvider = identityProvider;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     /**
@@ -68,7 +84,7 @@ public class AiImageService
      * @param refs           参考图（可空）
      * @param model          指定模型（可空，默认取渠道 defaultModel）
      * @param channelId      指定渠道（可空，默认第一个有密钥的启用生图渠道）
-     * @return {url=/profile/... 永久相对地址, arkUrl=方舟直链(24h), model=实际模型}
+     * @return {url=/profile/... 永久相对地址, arkUrl=方舟直链(24h), model=实际模型, pointsCost=50}
      */
     public Map<String, Object> generate(String prompt, String negativePrompt, String size,
             List<String> refs, String model, Long channelId)
@@ -81,6 +97,8 @@ public class AiImageService
         {
             throw new IllegalArgumentException("提示词过长（上限 " + MAX_PROMPT_CHARS + " 字）");
         }
+        Long userId = identityProvider.currentUserId();
+        checkPoints(userId);
         List<String> normalizedRefs = normalizeRefs(refs);
         AiChannel channel = resolveImageChannel(channelId, model);
         String useModel = model != null && !model.isBlank() ? model.trim() : channel.getDefaultModel();
@@ -92,12 +110,80 @@ public class AiImageService
                 size == null || size.isBlank() ? "2K" : size, negativePrompt, normalizedRefs);
         byte[] bytes = client.download(arkUrl);
         String storedUrl = persist(bytes);
-        log.info("ai image generated channel={} model={} bytes={}", channel.getChannelId(), useModel, bytes.length);
+        int pointsCost = consumePoints(userId);
+        log.info("ai image generated channel={} model={} bytes={} userId={} points={}",
+                channel.getChannelId(), useModel, bytes.length, userId, pointsCost);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("url", storedUrl);
         result.put("arkUrl", arkUrl);
         result.put("model", useModel);
+        result.put("pointsCost", pointsCost);
         return result;
+    }
+
+    /**
+     * 生图前余额预校验：sys_points_account.balance 不足一张图的费用即抛
+     * {@link AiQuotaInsufficientException}（由控制器收敛为 400 + 积分文案）。
+     */
+    private void checkPoints(Long userId)
+    {
+        Integer balance = null;
+        try
+        {
+            balance = jdbcTemplate.queryForObject(
+                    "SELECT balance FROM sys_points_account WHERE user_id = ?", Integer.class, userId);
+        }
+        catch (org.springframework.dao.EmptyResultDataAccessException e)
+        {
+            balance = null;
+        }
+        int b = balance == null ? 0 : balance;
+        if (b < POINTS_PER_IMAGE)
+        {
+            throw new AiQuotaInsufficientException("积分不足，当前余额: " + b + " 积分，每张生成图需要 "
+                    + POINTS_PER_IMAGE + " 积分，请先完成任务或观看广告获取积分");
+        }
+    }
+
+    /**
+     * 生图成功转存后扣减积分并写流水（与 AI 写作扣费同链路：change_type='SPEND'、source='AI'）。
+     * 乐观锁 UPDATE 带 balance >= 费用条件，行数为 0 说明并发下已被扣空，抛积分不足；
+     * 流水写失败不回滚扣减（主业务已完成），日志留痕便于对账。
+     */
+    private int consumePoints(Long userId)
+    {
+        int rows = jdbcTemplate.update(
+                "UPDATE sys_points_account SET balance = balance - ?, last_update_date = NOW() "
+                        + "WHERE user_id = ? AND balance >= ?",
+                POINTS_PER_IMAGE, userId, POINTS_PER_IMAGE);
+        if (rows == 0)
+        {
+            throw new AiQuotaInsufficientException("积分不足，本次生图需要 " + POINTS_PER_IMAGE + " 积分");
+        }
+        Integer after = null;
+        try
+        {
+            after = jdbcTemplate.queryForObject(
+                    "SELECT balance FROM sys_points_account WHERE user_id = ?", Integer.class, userId);
+        }
+        catch (org.springframework.dao.EmptyResultDataAccessException e)
+        {
+            after = null;
+        }
+        try
+        {
+            jdbcTemplate.update(
+                    "INSERT INTO sys_points_record (user_id, change_type, points, balance_after, "
+                            + "source, related_id, remark, created_at) "
+                            + "VALUES (?, 'SPEND', ?, ?, 'AI', NULL, ?, NOW())",
+                    userId, POINTS_PER_IMAGE, after,
+                    "AI生图消耗: " + POINTS_PER_IMAGE + " 积分");
+        }
+        catch (Exception e)
+        {
+            log.error("写生图积分流水失败 userId={}: {}", userId, e.getMessage());
+        }
+        return POINTS_PER_IMAGE;
     }
 
     /** 有启用且有密钥的生图渠道；指定 channelId 时校验用途与状态。 */
