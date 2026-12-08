@@ -51,7 +51,7 @@ public class RegistrationEmailSender
                     + "<p>验证码在 " + Math.max(1, ttlSeconds / 60) + " 分钟内有效，请勿转发给他人。</p>"
                     + "<p style='font-size:12px;color:#777'>如果这不是您的操作，请忽略本邮件。</p></div></div>";
             message.setContent(html, "text/html; charset=UTF-8");
-            message.saveChanges();
+            message.saveChanges(); 
             try (Transport transport = session.getTransport("smtp"))
             {
                 transport.connect("smtp.163.com", username, password);

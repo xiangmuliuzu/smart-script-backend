@@ -205,7 +205,9 @@ public class TradeOrderService
     }
 
     /** 直购允许的授权类型（与作品三档定价一一对应）。 */
-    private static final List<String> DIRECT_LICENSE_TYPES = List.of("non_exclusive", "exclusive", "adaptation");
+    /** 授权档位 key：内置三档 + 作者自定义档位（c 开头），统一按档位表取价。 */
+    private static final java.util.regex.Pattern LICENSE_KEY_PATTERN =
+            java.util.regex.Pattern.compile("^[A-Za-z][0-9A-Za-z_-]{0,31}$");
 
     /**
      * 按标价直接购买：不经询盘/报价，服务端建单（金额不信任客户端）。
@@ -247,9 +249,9 @@ public class TradeOrderService
         boolean copyrighted = copyrightMapper.hasCertificatedCopyright(workId);
         // 无版权＝单一标价直售：授权类型无意义，服务端忽略入参按 price 建单；
         // 有版权才走三档取价（历史作品未配三档时回落单一价）。
-        if (copyrighted && !DIRECT_LICENSE_TYPES.contains(license))
+        if (copyrighted && !LICENSE_KEY_PATTERN.matcher(license).matches())
         {
-            throw new IllegalArgumentException("授权类型不正确，请重新选择");
+            throw new IllegalArgumentException("请选择授权类型");
         }
         BigDecimal total;
         if (!copyrighted)
@@ -259,13 +261,24 @@ public class TradeOrderService
         }
         else
         {
-            BigDecimal tier = switch (license)
+            // 作者可自定义定价档位：先查档位表，历史作品回落内置三列/单一价
+            BigDecimal tier = workMapper.selectLicensePrice(workId, license);
+            if (tier == null)
             {
-                case "non_exclusive" -> work.getPriceNonExclusive();
-                case "exclusive" -> work.getPriceExclusive();
-                default -> work.getPriceAdaptation();
-            };
-            total = tier != null ? tier : work.getPrice();
+                tier = switch (license)
+                {
+                    case "non_exclusive" -> work.getPriceNonExclusive();
+                    case "exclusive" -> work.getPriceExclusive();
+                    case "adaptation" -> work.getPriceAdaptation();
+                    default -> null;
+                };
+            }
+            if (tier == null
+                    && ("non_exclusive".equals(license) || "exclusive".equals(license) || "adaptation".equals(license)))
+            {
+                tier = work.getPrice();
+            }
+            total = tier;
         }
         if (total == null || total.compareTo(BigDecimal.ZERO) <= 0)
         {
