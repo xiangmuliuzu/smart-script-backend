@@ -566,13 +566,13 @@ public class AppAiController
     }
 
     /**
-     * 图库免费素材（人物三视图），供创作者端「从图库选择」使用，不产生 AI 调用、不扣积分。
+     * 图库免费素材（人物三视图，一组三张），供创作者端「从图库选择」使用，不产生 AI 调用、不扣积分。
      *
      * @param style    可选风格筛选：2d / 3d_anime / photorealistic / semi_realistic
      * @param keyword  可选名称模糊搜索
      * @param page     页码（默认 1）
      * @param pageSize 每页条数（默认 20，上限 100）
-     * @return data = [{id, name, style, imageUrl}, ...]
+     * @return data = [{id, name, style, views: {front, side, back}}, ...]
      */
     @GetMapping("/gallery-assets")
     public AppApiResponse<List<Map<String, Object>>> galleryAssets(
