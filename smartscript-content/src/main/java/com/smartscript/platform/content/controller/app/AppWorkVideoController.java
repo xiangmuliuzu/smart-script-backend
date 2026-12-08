@@ -17,6 +17,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.smartscript.platform.api.AppApiResponse;
 import com.smartscript.platform.content.dto.AppWorkVideoCreateDto;
+import com.smartscript.platform.content.dto.AppWorkVideoPromptDto;
 import com.smartscript.platform.content.dto.AppWorkVideoUpdateDto;
 import com.smartscript.platform.content.dto.AppWorkVideoUploadDto;
 import com.smartscript.platform.content.exception.AppUserWorkUnauthorizedException;
@@ -126,6 +127,25 @@ public class AppWorkVideoController
         try
         {
             return AppApiResponse.ok(videoService.createVideo(userId, form));
+        }
+        catch (IllegalArgumentException | IllegalStateException e)
+        {
+            return AppApiResponse.fail(CODE_BAD_REQUEST, e.getMessage());
+        }
+        catch (SecurityException e)
+        {
+            return AppApiResponse.fail(CODE_NOT_FOUND, e.getMessage());
+        }
+    }
+
+    /** 自由创作视频：不关联剧本、分镜与人物资产，只按提示词生成。 */
+    @PostMapping("/prompt")
+    public AppApiResponse<?> createFromPrompt(@RequestBody AppWorkVideoPromptDto form)
+    {
+        Long userId = requireLogin();
+        try
+        {
+            return AppApiResponse.ok(videoService.createPromptVideo(userId, form));
         }
         catch (IllegalArgumentException | IllegalStateException e)
         {

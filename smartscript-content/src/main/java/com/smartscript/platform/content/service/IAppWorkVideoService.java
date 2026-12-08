@@ -6,6 +6,7 @@ import java.util.Map;
 import org.springframework.web.multipart.MultipartFile;
 
 import com.smartscript.platform.content.dto.AppWorkVideoCreateDto;
+import com.smartscript.platform.content.dto.AppWorkVideoPromptDto;
 import com.smartscript.platform.content.dto.AppWorkVideoUpdateDto;
 import com.smartscript.platform.content.dto.AppWorkVideoUploadDto;
 
@@ -32,6 +33,9 @@ public interface IAppWorkVideoService
     List<Map<String, Object>> listVideoModels();
 
     Map<String, Object> createVideo(Long ownerId, AppWorkVideoCreateDto form);
+
+    /** 自由创作视频：不关联剧本、分镜与人物资产，只按提示词生成。 */
+    Map<String, Object> createPromptVideo(Long ownerId, AppWorkVideoPromptDto form);
 
     /** 创作者上传自有成片：归入剧本（可分镜可不分镜），直接可提交审核。 */
     Map<String, Object> createUploadedVideo(Long ownerId, AppWorkVideoUploadDto form, MultipartFile file);

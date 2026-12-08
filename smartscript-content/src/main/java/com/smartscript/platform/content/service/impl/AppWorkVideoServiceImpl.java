@@ -26,6 +26,7 @@ import com.smartscript.platform.content.domain.SysWorkVideo;
 import com.smartscript.platform.content.domain.SysWorkVideoVersion;
 import com.smartscript.platform.content.domain.VisualModel;
 import com.smartscript.platform.content.dto.AppWorkVideoCreateDto;
+import com.smartscript.platform.content.dto.AppWorkVideoPromptDto;
 import com.smartscript.platform.content.dto.AppWorkVideoUpdateDto;
 import com.smartscript.platform.content.dto.AppWorkVideoUploadDto;
 import com.smartscript.platform.content.exception.AiServiceUnavailableException;
@@ -187,14 +188,56 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         // 用户自定义提示词与选用的人物资产随视频保存，提交生成时拼进 prompt。
         String customPrompt = form.getPrompt() == null ? "" : form.getPrompt().trim();
         String castLine = characterLine(storyboard.getWorkId(), form.getCharacterIds());
-        SysWorkVideoVersion version = writeVersion(video, ownerId, storyboard, "按分镜生成", chosenModel, customPrompt, castLine);
+        SysWorkVideoVersion version = writeVersion(video, ownerId, storyboard, null, "按分镜生成", chosenModel, customPrompt, castLine);
         SysWorkVideo patch = new SysWorkVideo();
         patch.setVideoId(video.getVideoId());
         patch.setCurrentVersionId(version.getVersionId());
         videoMapper.updateVideo(patch);
         video.setCurrentVersionId(version.getVersionId());
 
-        submitGeneration(video, storyboard, chosenModel, customPrompt, castLine);
+        submitGeneration(video, buildPrompt(storyboard, customPrompt, castLine), chosenModel);
+        return buildDetail(video);
+    }
+
+    @Override
+    @Transactional
+    public Map<String, Object> createPromptVideo(Long ownerId, AppWorkVideoPromptDto form)
+    {
+        String customPrompt = form == null || form.getPrompt() == null ? "" : form.getPrompt().trim();
+        if (customPrompt.isEmpty())
+        {
+            throw new IllegalArgumentException("请输入创作提示词");
+        }
+        customPrompt = truncate(customPrompt, MAX_PROMPT_CHARS);
+
+        // 先校验所选模型，避免模型不可用时留下一条落库记录。
+        VisualModel chosenModel = visualModelService.resolveVideoModel(form.getModel());
+
+        String title = form.getTitle() == null ? "" : form.getTitle().trim();
+        if (title.isEmpty())
+        {
+            title = "AI 创作视频";
+        }
+
+        SysWorkVideo video = new SysWorkVideo();
+        video.setVideoNo(nextVideoNo());
+        video.setOwnerId(ownerId);
+        video.setTitle(title);
+        video.setSummary(form.getSummary());
+        video.setStatus("draft");
+        video.setDurationSeconds(resolveDurationSeconds(chosenModel, null));
+        video.setGenerationStatus("submitting");
+        video.setIsDeleted(0);
+        videoMapper.insertVideo(video);
+
+        SysWorkVideoVersion version = writeVersion(video, ownerId, null, "prompt", "按提示词创作", chosenModel, customPrompt, null);
+        SysWorkVideo patch = new SysWorkVideo();
+        patch.setVideoId(video.getVideoId());
+        patch.setCurrentVersionId(version.getVersionId());
+        videoMapper.updateVideo(patch);
+        video.setCurrentVersionId(version.getVersionId());
+
+        submitGeneration(video, customPrompt, chosenModel);
         return buildDetail(video);
     }
 
@@ -279,7 +322,7 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
             throw new IllegalStateException("视频上传失败，请稍后重试", e);
         }
 
-        SysWorkVideoVersion version = writeVersion(video, ownerId, storyboard, "本地上传", null, null, null);
+        SysWorkVideoVersion version = writeVersion(video, ownerId, storyboard, "upload", "本地上传", null, null, null);
         SysWorkVideo patch = new SysWorkVideo();
         patch.setVideoId(video.getVideoId());
         patch.setVideoUrl(videoUrl);
@@ -388,7 +431,7 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         // 同步沿用视觉模型目录的默认视频模型。
         VisualModel chosenModel = visualModelService.resolveVideoModel(null);
         video.setDurationSeconds(resolveDurationSeconds(chosenModel, storyboard.getContent()));
-        SysWorkVideoVersion version = writeVersion(video, ownerId, storyboard, "分镜同步", chosenModel, null, null);
+        SysWorkVideoVersion version = writeVersion(video, ownerId, storyboard, null, "分镜同步", chosenModel, null, null);
         SysWorkVideo patch = new SysWorkVideo();
         patch.setVideoId(videoId);
         patch.setDurationSeconds(video.getDurationSeconds());
@@ -403,7 +446,7 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         video.setVideoUrl("");
         video.setGenerationStatus("submitting");
 
-        submitGeneration(video, storyboard, chosenModel, null, null);
+        submitGeneration(video, buildPrompt(storyboard, null, null), chosenModel);
         return getVideoDetail(ownerId, videoId);
     }
 
@@ -504,14 +547,12 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
     }
 
     /** 提交视频生成；失败只标记状态，不丢用户刚创建的记录。 */
-    private void submitGeneration(SysWorkVideo video, SysWorkStoryboard storyboard, VisualModel model,
-            String customPrompt, String castLine)
+    private void submitGeneration(SysWorkVideo video, String prompt, VisualModel model)
     {
         SysWorkVideo patch = new SysWorkVideo();
         patch.setVideoId(video.getVideoId());
         try
         {
-            String prompt = buildPrompt(storyboard, customPrompt, castLine);
             String taskId = model == null
                     ? generationClient.submit(prompt)
                     : generationClient.submit(prompt, model.getModelKey(), model.getDefaultSize(),
@@ -642,8 +683,11 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         return Math.max(MIN_VIDEO_SECONDS, (int) Math.round(text.length() / CHARS_PER_SECOND));
     }
 
+    /**
+     * 记录版本清单。storyboard 为空时由 origin 标明来源（upload 本地上传 / prompt 提示词创作）。
+     */
     private SysWorkVideoVersion writeVersion(SysWorkVideo video, Long creatorId, SysWorkStoryboard storyboard,
-            String note, VisualModel model, String customPrompt, String castLine)
+            String origin, String note, VisualModel model, String customPrompt, String castLine)
     {
         Map<String, Object> manifest = new LinkedHashMap<>();
         if (storyboard != null)
@@ -654,7 +698,7 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         }
         else
         {
-            manifest.put("origin", "upload");
+            manifest.put("origin", origin == null ? "upload" : origin);
             if (video.getSourceChapterId() != null)
             {
                 manifest.put("chapterId", video.getSourceChapterId());
