@@ -515,7 +515,7 @@ public final class AiPrompts
                         + "若内容没有问题，keywords为空数组[]、issues为空数组[]、score=100、level=low。"));
 
         add(new Def(IMAGE_CHARACTER_FRONT, "AI 生图·人物正面定稿", "image", "user",
-                "name,meta,appearance,viewCaption,direction,style,notes", false,
+                "name,meta,appearance,viewCaption,direction", false,
                 "角色设定图（character sheet）：竖幅全身立绘（full-body turnaround），画面中必须有且仅有该角色从头到脚的完整身体——{{viewCaption}}。\n"
                         + "角色：{{name}}{{meta}}\n"
                         + "外观设定：{{appearance}}\n"
@@ -525,12 +525,10 @@ public final class AiPrompts
                         + "一致性：全身按真实人体比例设计，服装形态单一且确定，作为后续侧面、背面视角的定稿基准。\n"
                         + "硬性约束：整张画布只出现这一个角色的这一个视角；不得并排画多个视角、不得重复出现同一角色、不得有镜面分身或背景人物。\n"
                         + "画面：纯白无缝背景，均匀影棚光，无明显投影；角色设定稿风格，线条干净，服装与材质细节清晰。\n"
-                        + "不要：只画大腿以上或膝盖以上的半身像、裁切掉脚部或头顶、任何文字与标注、水印、多余人物、镜面分身、同图多视角拼图、背景道具、畸形的手指。\n"
-                        + "整体画风：{{style}}\n"
-                        + "补充要求：{{notes}}"));
+                        + "不要：只画大腿以上或膝盖以上的半身像、裁切掉脚部或头顶、任何文字与标注、水印、多余人物、镜面分身、同图多视角拼图、背景道具、畸形的手指。"));
 
         add(new Def(IMAGE_CHARACTER_REF, "AI 生图·人物侧/背（参考正面）", "image", "user",
-                "name,meta,appearance,viewCaption,direction,style,notes", false,
+                "name,meta,appearance,viewCaption,direction", false,
                 "角色设定图（character sheet）：竖幅全身立绘（full-body turnaround），画面中必须有且仅有该角色从头到脚的完整身体——{{viewCaption}}。\n"
                         + "角色：{{name}}{{meta}}\n"
                         + "外观设定：{{appearance}}\n"
@@ -541,12 +539,10 @@ public final class AiPrompts
                         + "只是把同一个身体换到该视角，不得换装、不得改发型、不得增删任何设计元素。\n"
                         + "硬性约束：整张画布只出现这一个角色的这一个视角；不得并排画多个视角、不得重复出现同一角色、不得有镜面分身或背景人物。\n"
                         + "画面：纯白无缝背景，均匀影棚光，无明显投影；角色设定稿风格，线条干净，服装与材质细节清晰。\n"
-                        + "不要：只画大腿以上或膝盖以上的半身像、裁切掉脚部或头顶、任何文字与标注、水印、多余人物、镜面分身、同图多视角拼图、背景道具、畸形的手指。\n"
-                        + "整体画风：{{style}}\n"
-                        + "补充要求：{{notes}}"));
+                        + "不要：只画大腿以上或膝盖以上的半身像、裁切掉脚部或头顶、任何文字与标注、水印、多余人物、镜面分身、同图多视角拼图、背景道具、畸形的手指。"));
 
         add(new Def(IMAGE_ITEM_FRONT, "AI 生图·道具主视定稿", "image", "user",
-                "name,desc,state,viewCaption,direction,style,notes", false,
+                "name,desc,state,viewCaption,direction", false,
                 "道具设定图（prop sheet）：画面中只有这一个道具的这一个角度——{{viewCaption}}，不得并排画多个角度。\n"
                         + "道具：{{name}}\n"
                         + "外观描述：{{desc}}\n"
@@ -555,12 +551,10 @@ public final class AiPrompts
                         + "构图（最高优先级）：道具的完整轮廓必须全部入画，四周留出明显空白边距，任何部件都不得被画面边缘裁切。\n"
                         + "一致性：造型、材质与配色以本图为准并单一确定，作为后续侧视、背视角度的定稿基准。\n"
                         + "画面：纯色中性背景（浅灰或白），均匀产品级打光，边缘清晰；道具设定稿风格，线条干净，材质细节清晰。\n"
-                        + "不要：被裁切局部的道具、画面中出现第二个物体、文字与标注、水印、手持的人、复杂场景背景。\n"
-                        + "整体画风：{{style}}\n"
-                        + "补充要求：{{notes}}"));
+                        + "不要：被裁切局部的道具、画面中出现第二个物体、文字与标注、水印、手持的人、复杂场景背景。"));
 
         add(new Def(IMAGE_ITEM_REF, "AI 生图·道具侧/背（参考主视）", "image", "user",
-                "name,desc,state,viewCaption,direction,style,notes", false,
+                "name,desc,state,viewCaption,direction", false,
                 "道具设定图（prop sheet）：画面中只有这一个道具的这一个角度——{{viewCaption}}，不得并排画多个角度。\n"
                         + "道具：{{name}}\n"
                         + "外观描述：{{desc}}\n"
@@ -570,20 +564,16 @@ public final class AiPrompts
                         + "一致性：本图与参考图必须是完全同一个道具——尺寸比例、材质、颜色、磨损、工艺细节严格一致，"
                         + "只是把同一个物体换到该角度，不得增删任何部件或改配色。\n"
                         + "画面：纯色中性背景（浅灰或白），均匀产品级打光，边缘清晰；道具设定稿风格，线条干净，材质细节清晰。\n"
-                        + "不要：被裁切局部的道具、画面中出现第二个物体、文字与标注、水印、手持的人、复杂场景背景。\n"
-                        + "整体画风：{{style}}\n"
-                        + "补充要求：{{notes}}"));
+                        + "不要：被裁切局部的道具、画面中出现第二个物体、文字与标注、水印、手持的人、复杂场景背景。"));
 
         add(new Def(IMAGE_COVER, "AI 生图·作品封面", "image", "user",
-                "title,summary,genre,style,notes", false,
+                "title,summary,genre", false,
                 "书籍封面插画（book cover illustration）：竖幅 3:4 构图，画面留有上方与下方的呼吸空间，适合叠加书名排版。\n"
                         + "书名：{{title}}\n"
                         + "故事简介：{{summary}}\n"
                         + "题材：{{genre}}\n"
                         + "内容：以故事的氛围、时代与核心意象为主视觉，构图有电影海报级的视觉焦点。\n"
-                        + "画面：精致插画风，色彩统一，光影有层次；封面成品质感，边缘干净。\n"
-                        + "整体画风：{{style}}\n"
-                        + "补充要求：{{notes}}"));
+                        + "画面：精致插画风，色彩统一，光影有层次；封面成品质感，边缘干净。"));
 
         add(new Def(IMAGE_CHARACTER_NEGATIVE, "AI 生图·人物负向词", "image", "user", "", false,
                 "半身像, 大腿以上, 膝盖以上, 特写, 近景, 身体被画面边缘裁切, 缺少脚部, 缺少头顶, 构图过紧, 多视角拼图, 文字, 标注, 水印, 有色背景"));
