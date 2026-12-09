@@ -466,6 +466,23 @@ public class BlueprintService
         }
         if (entry == null)
         {
+            // key 对不上时按名称兜底命中已有条目，避免生成一条只有图片的重复条目、
+            // 列表里原条目仍显示默认图。
+            String patchName = text(patch.path("name"));
+            if (!patchName.isEmpty())
+            {
+                for (JsonNode node : entries)
+                {
+                    if (node.isObject() && patchName.equals(text(node.path("name"))))
+                    {
+                        entry = (ObjectNode) node;
+                        break;
+                    }
+                }
+            }
+        }
+        if (entry == null)
+        {
             entry = entries.addObject();
             entry.put("key", key);
             copyMediaText(patch, entry, "name");
