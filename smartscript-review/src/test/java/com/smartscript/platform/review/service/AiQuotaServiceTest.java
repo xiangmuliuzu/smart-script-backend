@@ -24,6 +24,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
 /**
@@ -113,6 +114,50 @@ class AiQuotaServiceTest {
         assertEquals(200, r.get("code"));
         assertTrue(r.get("msg").toString().contains("已处理"));
         verify(aiQuotaAccountMapper, never()).updateConsume(anyLong(), any(), anyLong());
+    }
+
+    @Test
+    void consume_乐观锁冲突后重试成功() {
+        AiQuotaAccount fresh = new AiQuotaAccount();
+        fresh.setAccountId(1L);
+        fresh.setUserId(106L);
+        fresh.setAvailableQuota(BigDecimal.valueOf(50));
+        fresh.setReservedQuota(BigDecimal.ZERO);
+        fresh.setTotalEarned(BigDecimal.valueOf(50));
+        fresh.setTotalConsumed(BigDecimal.ZERO);
+        fresh.setTotalRefunded(BigDecimal.ZERO);
+        fresh.setVersion(2L);
+        when(aiQuotaAccountMapper.selectAiQuotaAccountByUserId(106L)).thenReturn(account, fresh);
+        when(aiQuotaAccountMapper.updateConsume(106L, BigDecimal.valueOf(1), 1L)).thenReturn(0);
+        when(aiQuotaAccountMapper.updateConsume(106L, BigDecimal.valueOf(1), 2L)).thenReturn(1);
+
+        Map<String, Object> r = aiQuotaService.consume(106L, "writing", 1, 32L, "idem_retry_ok");
+
+        assertEquals(200, r.get("code"));
+        assertEquals(49, r.get("balance"));
+        verify(aiQuotaRecordMapper, never()).deleteAiQuotaRecordById(isNull());
+    }
+
+    @Test
+    void consume_重试后余额不足_撤回流水并返回400() {
+        AiQuotaAccount fresh = new AiQuotaAccount();
+        fresh.setAccountId(1L);
+        fresh.setUserId(106L);
+        fresh.setAvailableQuota(BigDecimal.ZERO);
+        fresh.setReservedQuota(BigDecimal.ZERO);
+        fresh.setTotalEarned(BigDecimal.valueOf(50));
+        fresh.setTotalConsumed(BigDecimal.valueOf(50));
+        fresh.setTotalRefunded(BigDecimal.ZERO);
+        fresh.setVersion(2L);
+        when(aiQuotaAccountMapper.selectAiQuotaAccountByUserId(106L)).thenReturn(account, fresh);
+        when(aiQuotaAccountMapper.updateConsume(106L, BigDecimal.valueOf(1), 1L)).thenReturn(0);
+
+        Map<String, Object> r = aiQuotaService.consume(106L, "writing", 1, 32L, "idem_retry_insufficient");
+
+        assertEquals(400, r.get("code"));
+        assertTrue(r.get("msg").toString().contains("不足"));
+        verify(aiQuotaRecordMapper, times(1)).deleteAiQuotaRecordById(isNull());
+        verify(aiQuotaAccountMapper, times(1)).updateConsume(anyLong(), any(), anyLong());
     }
 
     @Test

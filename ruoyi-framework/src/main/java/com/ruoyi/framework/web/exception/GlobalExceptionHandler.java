@@ -99,25 +99,34 @@ public class GlobalExceptionHandler
     }
 
     /**
-     * 拦截未知的运行时异常
+     * 拦截未知的运行时异常。
+     * 业务代码大量以 Runtime/IllegalArgument/IllegalState 抛带文案的业务错误，文案可透传给用户；
+     * 编程错误类异常（NPE 等）的 message 是内部实现细节（如自动生成的空指针描述），
+     * 一律收敛为固定文案，只在服务端日志里留完整堆栈，避免把内部细节泄露给前端。
      */
     @ExceptionHandler(RuntimeException.class)
     public AjaxResult handleRuntimeException(RuntimeException e, HttpServletRequest request)
     {
         String requestURI = request.getRequestURI();
         log.error("请求地址'{}',发生未知异常.", requestURI, e);
+        if (e instanceof NullPointerException || e instanceof ClassCastException
+                || e instanceof IndexOutOfBoundsException || e instanceof ArithmeticException
+                || !StringUtils.hasText(e.getMessage()))
+        {
+            return AjaxResult.error("系统繁忙，请稍后再试");
+        }
         return AjaxResult.error(e.getMessage());
     }
 
     /**
-     * 系统异常
+     * 系统异常（受检异常）：不向前端回吐内部 message，统一固定文案，堆栈只进日志。
      */
     @ExceptionHandler(Exception.class)
     public AjaxResult handleException(Exception e, HttpServletRequest request)
     {
         String requestURI = request.getRequestURI();
         log.error("请求地址'{}',发生系统异常.", requestURI, e);
-        return AjaxResult.error(e.getMessage());
+        return AjaxResult.error("系统繁忙，请稍后再试");
     }
 
     /**
@@ -127,8 +136,12 @@ public class GlobalExceptionHandler
     public AjaxResult handleBindException(BindException e)
     {
         log.error(e.getMessage(), e);
+        if (e.getAllErrors() == null || e.getAllErrors().isEmpty())
+        {
+            return AjaxResult.error("请求参数不合法");
+        }
         String message = e.getAllErrors().get(0).getDefaultMessage();
-        return AjaxResult.error(message);
+        return AjaxResult.error(StringUtils.hasText(message) ? message : "请求参数不合法");
     }
 
     /**
@@ -138,8 +151,20 @@ public class GlobalExceptionHandler
     public Object handleMethodArgumentNotValidException(MethodArgumentNotValidException e)
     {
         log.error(e.getMessage(), e);
-        String message = e.getBindingResult().getFieldError().getDefaultMessage();
-        return AjaxResult.error(message);
+        // 全局（对象级）校验错误没有字段错误，getFieldError() 可能为 null，直接取值会让兜底处理器本身抛 NPE。
+        String message = null;
+        if (e.getBindingResult() != null)
+        {
+            if (e.getBindingResult().getFieldError() != null)
+            {
+                message = e.getBindingResult().getFieldError().getDefaultMessage();
+            }
+            else if (!e.getBindingResult().getAllErrors().isEmpty())
+            {
+                message = e.getBindingResult().getAllErrors().get(0).getDefaultMessage();
+            }
+        }
+        return AjaxResult.error(StringUtils.hasText(message) ? message : "请求参数不合法");
     }
 
     /**
