@@ -9,6 +9,8 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -50,6 +52,16 @@ public class AiImageService
 
     /** 每张生成图固定消耗的积分数 */
     private static final int POINTS_PER_IMAGE = 50;
+
+    /** 字面尺寸写法（1728x2304）；档位（2K/4K）不参与尺寸回落判断。 */
+    private static final Pattern LITERAL_SIZE = Pattern.compile("(?i)\\d{3,5}x\\d{3,5}");
+
+    /** 方舟对不支持尺寸的报错措辞没有错误码可依赖，只能按文案识别。 */
+    private static final Pattern SIZE_REJECTION = Pattern.compile(
+            "(?i)size|resolution|pixel|分辨率|尺寸|参数|support|invalid|not supported");
+
+    /** 已确认不接受字面尺寸的「渠道:模型」，命中后直接下发档位。 */
+    private final Map<String, Boolean> sizeFallback = new ConcurrentHashMap<>();
 
     private final IAiChannelService channelService;
 
@@ -106,8 +118,38 @@ public class AiImageService
         {
             throw new AiServiceUnavailableException("生图渠道未配置默认模型，请在管理端渠道中设置");
         }
+        // 竖幅字面尺寸（1728x2304）是构图要求的一部分，但部分模型只认 2K/4K 档位。
+        // 这里按「渠道+模型」记住一次拒绝，之后直接用档位，不再每张先打一次必然失败的请求。
+        String literalSize = size == null || size.isBlank() ? "" : size.trim();
+        String sizeKey = channel.getChannelId() + ":" + useModel;
+        if (!isLiteralSize(literalSize) || sizeFallback.get(sizeKey) == null)
+        {
+            // 首选尺寸原样下发；失败仅在该错误像尺寸不支持时回落档位，其它错误直接抛出（未扣积分）。
+            try
+            {
+                return persistAndCharge(channel, useModel, prompt, negativePrompt,
+                        literalSize.isEmpty() ? "2K" : literalSize, normalizedRefs, userId);
+            }
+            catch (AiServiceUnavailableException e)
+            {
+                if (!isLiteralSize(literalSize) || !SIZE_REJECTION.matcher(String.valueOf(e.getMessage())).find())
+                {
+                    throw e;
+                }
+                sizeFallback.put(sizeKey, Boolean.TRUE);
+                log.info("ai image channel {} model {} rejects literal size {}, fallback to 2K",
+                        channel.getChannelId(), useModel, literalSize);
+            }
+        }
+        return persistAndCharge(channel, useModel, prompt, negativePrompt, "2K", normalizedRefs, userId);
+    }
+
+    /** 一次生图的收尾：调方舟、下载转存、扣积分、返回结果。 */
+    private Map<String, Object> persistAndCharge(AiChannel channel, String useModel, String prompt,
+            String negativePrompt, String size, List<String> refs, Long userId)
+    {
         String arkUrl = client.generate(channel.getBaseUrl(), channel.getApiKey(), useModel, prompt,
-                size == null || size.isBlank() ? "2K" : size, negativePrompt, normalizedRefs);
+                size, negativePrompt, refs);
         byte[] bytes = client.download(arkUrl);
         String storedUrl = persist(bytes);
         int pointsCost = consumePoints(userId);
@@ -119,6 +161,12 @@ public class AiImageService
         result.put("model", useModel);
         result.put("pointsCost", pointsCost);
         return result;
+    }
+
+    /** 字面宽高（宽x高）才算「可能不被渠道支持」，档位写法不参与回落。 */
+    private static boolean isLiteralSize(String value)
+    {
+        return value != null && LITERAL_SIZE.matcher(value).matches();
     }
 
     /**

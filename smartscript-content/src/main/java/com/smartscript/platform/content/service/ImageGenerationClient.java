@@ -22,7 +22,7 @@ import com.smartscript.platform.content.exception.AiServiceUnavailableException;
  * channel_type=image 的启用渠道（管理端维护 baseUrl/apiKey/models），渠道解析与
  * 结果转存在 {@link AiImageService} 完成，本类只负责一次同步的 images/generations 调用。
  *
- * 生图是同步接口（几十秒级），读超时放宽到 180s。
+ * 生图是同步接口（几十秒级，排队可到分钟级），读超时放宽到 300s。
  * 失败一律抛 {@link AiServiceUnavailableException}，由控制器收敛为 503，绝不伪造图片地址。
  */
 @Component
@@ -38,7 +38,9 @@ public class ImageGenerationClient
     {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(10000);
-        factory.setReadTimeout(180000);
+        // 读超时必须长于方舟排队出图的最慢一档：这里先断，客户端再等也没用，
+        // 而图已经在方舟侧生成计费，等于白烧一张额度。客户端超时保留更长的余量。
+        factory.setReadTimeout(300000);
         this.restTemplate = new RestTemplate(factory);
     }
 
