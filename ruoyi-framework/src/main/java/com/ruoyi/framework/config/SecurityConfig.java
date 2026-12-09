@@ -122,7 +122,9 @@ public class SecurityConfig
                     .requestMatchers("/ws/**").permitAll()
                     // 静态资源，可匿名访问
                     .requestMatchers(HttpMethod.GET, "/", "/*.html", "/**.html", "/**.css", "/**.js", "/profile/**").permitAll()
-                    .requestMatchers("/swagger-ui.html", "/v3/api-docs/**", "/swagger-ui/**", "/druid/**").permitAll()
+                    // Druid 控制台（/druid/**）与 Swagger（/swagger-ui/**、/v3/api-docs/**）不再匿名放行：
+                    // 默认随 anyRequest().authenticated() 需要若依令牌。Druid 统计页默认关闭
+                    // （application-druid.yml 的 DRUID_STAT_VIEW_ENABLED），确需开启时同时设置登录口令与白名单。
                     // 除上面外的所有请求全部需要鉴权认证
                     .anyRequest().authenticated();
             })

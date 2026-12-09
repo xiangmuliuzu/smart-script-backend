@@ -102,8 +102,9 @@ public class AiQuotaService {
             result.put("tokenPerPoint", tokenPerPoint);
             return result;
         } catch (Exception e) {
+            log.warn("更新 ai.token.per.point 配置失败: {}", e.getMessage());
             result.put("code", 500);
-            result.put("msg", "更新 token/积分 配置失败: " + e.getMessage());
+            result.put("msg", "更新 token/积分 配置失败，请稍后再试");
             return result;
         }
     }
@@ -203,9 +204,18 @@ public class AiQuotaService {
             account.setTotalConsumed(BigDecimal.ZERO);
             account.setTotalRefunded(BigDecimal.ZERO);
             account.setVersion(0L);
-            aiQuotaAccountMapper.insertAiQuotaAccount(account);
-            account.setAvailableQuota(BigDecimal.ZERO);
-            account.setVersion(0L);
+            try {
+                aiQuotaAccountMapper.insertAiQuotaAccount(account);
+            } catch (DuplicateKeyException e) {
+                // 并发首用时另一请求已建账户：重读已有账户继续走余额校验（不要再归零），勿把撞键抛成 500。
+                AiQuotaAccount existing = aiQuotaAccountMapper.selectAiQuotaAccountByUserId(userId);
+                if (existing != null) {
+                    account = existing;
+                } else {
+                    account.setAvailableQuota(BigDecimal.ZERO);
+                    account.setVersion(0L);
+                }
+            }
         }
         BigDecimal cost = BigDecimal.valueOf(quotaCost);
         if (account.getAvailableQuota().compareTo(cost) < 0) {
@@ -236,10 +246,38 @@ public class AiQuotaService {
             result.put("balance", before.intValue());
             return result;
         }
-        // 2) 乐观锁扣减
-        int rows = aiQuotaAccountMapper.updateConsume(userId, cost, version);
+        // 2) 乐观锁扣减：并发冲突（双击/并行AI调用）时重读账户重试，而非直接把冲突抛给用户；
+        //    重试后仍失败才抛异常回滚（含已插流水）。余额在重试间被并发请求扣光时，撤回流水按业务码返回。
+        int rows = 0;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            rows = aiQuotaAccountMapper.updateConsume(userId, cost, version);
+            if (rows > 0 || attempt == 2) {
+                break;
+            }
+            AiQuotaAccount fresh = aiQuotaAccountMapper.selectAiQuotaAccountByUserId(userId);
+            if (fresh == null) {
+                break;
+            }
+            BigDecimal freshAvailable = fresh.getAvailableQuota() == null ? BigDecimal.ZERO : fresh.getAvailableQuota();
+            if (freshAvailable.compareTo(cost) < 0) {
+                aiQuotaRecordMapper.deleteAiQuotaRecordById(record.getRecordId());
+                result.put("code", 400);
+                result.put("msg", "AI次数不足，当前可用: " + freshAvailable.intValue() + " 次");
+                return result;
+            }
+            version = fresh.getVersion() == null ? 0L : fresh.getVersion();
+            before = freshAvailable;
+            account = fresh;
+        }
         if (rows == 0) {
             throw new IllegalStateException("并发冲突或余额不足，扣减失败");
+        }
+        // 重试成功时流水里的余额快照可能已过期，按最终 before 修正后回写，保持账实一致。
+        if (record.getBeforeBalance() == null || record.getBeforeBalance().compareTo(before) != 0
+                || record.getBalance() == null || record.getBalance().compareTo(before.subtract(cost)) != 0) {
+            record.setBeforeBalance(before);
+            record.setBalance(before.subtract(cost));
+            aiQuotaRecordMapper.updateAiQuotaRecord(record);
         }
         // 3) 写AI调用请求流水
         writeRequest(userId, capability, quotaCost, workId, "consumed", null);
@@ -303,9 +341,29 @@ public class AiQuotaService {
             result.put("balance", before.intValue());
             return result;
         }
-        int rows = aiQuotaAccountMapper.updateRefund(userId, refundAmount, version);
+        // 乐观锁回补：冲突时重读重试；重试成功则按最终 before 修正流水快照。
+        int rows = 0;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            rows = aiQuotaAccountMapper.updateRefund(userId, refundAmount, version);
+            if (rows > 0 || attempt == 2) {
+                break;
+            }
+            AiQuotaAccount fresh = aiQuotaAccountMapper.selectAiQuotaAccountByUserId(userId);
+            if (fresh == null) {
+                break;
+            }
+            version = fresh.getVersion() == null ? 0L : fresh.getVersion();
+            before = fresh.getAvailableQuota() == null ? BigDecimal.ZERO : fresh.getAvailableQuota();
+            account = fresh;
+        }
         if (rows == 0) {
             throw new IllegalStateException("并发冲突，补偿失败");
+        }
+        if (record.getBeforeBalance() == null || record.getBeforeBalance().compareTo(before) != 0
+                || record.getBalance() == null || record.getBalance().compareTo(before.add(refundAmount)) != 0) {
+            record.setBeforeBalance(before);
+            record.setBalance(before.add(refundAmount));
+            aiQuotaRecordMapper.updateAiQuotaRecord(record);
         }
         writeRequest(userId, "refund", amount, workId, "refunded", null);
         logOperation("ai_quota", "refund", "user", String.valueOf(userId), null, userId, "AI调用失败补偿" + amount + "次");
@@ -377,10 +435,36 @@ public class AiQuotaService {
             result.put("availableQuota", before.intValue());
             return result;
         }
-        // 2) 乐观锁锁定（可用→预留）
-        int rows = aiQuotaAccountMapper.updateReserve(userId, cost, version);
+        // 2) 乐观锁锁定（可用→预留）：冲突时重读重试；余额被并发扣光则撤回流水按业务码返回。
+        int rows = 0;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            rows = aiQuotaAccountMapper.updateReserve(userId, cost, version);
+            if (rows > 0 || attempt == 2) {
+                break;
+            }
+            AiQuotaAccount fresh = aiQuotaAccountMapper.selectAiQuotaAccountByUserId(userId);
+            if (fresh == null) {
+                break;
+            }
+            BigDecimal freshAvailable = fresh.getAvailableQuota() == null ? BigDecimal.ZERO : fresh.getAvailableQuota();
+            if (freshAvailable.compareTo(cost) < 0) {
+                aiQuotaRecordMapper.deleteAiQuotaRecordById(record.getRecordId());
+                result.put("code", 400);
+                result.put("msg", "AI次数不足，当前可用: " + freshAvailable.intValue() + " 次");
+                return result;
+            }
+            version = fresh.getVersion() == null ? 0L : fresh.getVersion();
+            before = freshAvailable;
+            account = fresh;
+        }
         if (rows == 0) {
             throw new IllegalStateException("并发冲突或余额不足，预留锁定失败");
+        }
+        if (record.getBeforeBalance() == null || record.getBeforeBalance().compareTo(before) != 0
+                || record.getBalance() == null || record.getBalance().compareTo(before.subtract(cost)) != 0) {
+            record.setBeforeBalance(before);
+            record.setBalance(before.subtract(cost));
+            aiQuotaRecordMapper.updateAiQuotaRecord(record);
         }
         writeRequest(userId, capability, quotaCost, workId, "reserved", null);
         logOperation("ai_quota", "reserve", "user", String.valueOf(userId), null, userId, "AI调用预留锁定" + quotaCost + "次");
@@ -451,10 +535,36 @@ public class AiQuotaService {
             result.put("reservedQuota", before.intValue());
             return result;
         }
-        // 2) 乐观锁确认（预留→累计消耗）
-        int rows = aiQuotaAccountMapper.updateConfirm(userId, cost, version);
+        // 2) 乐观锁确认（预留→累计消耗）：冲突时重读重试；预留被并发确认光则撤回流水按业务码返回。
+        int rows = 0;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            rows = aiQuotaAccountMapper.updateConfirm(userId, cost, version);
+            if (rows > 0 || attempt == 2) {
+                break;
+            }
+            AiQuotaAccount fresh = aiQuotaAccountMapper.selectAiQuotaAccountByUserId(userId);
+            if (fresh == null) {
+                break;
+            }
+            BigDecimal freshReserved = fresh.getReservedQuota() == null ? BigDecimal.ZERO : fresh.getReservedQuota();
+            if (freshReserved.compareTo(cost) < 0) {
+                aiQuotaRecordMapper.deleteAiQuotaRecordById(record.getRecordId());
+                result.put("code", 400);
+                result.put("msg", "预留次数不足，当前预留: " + freshReserved.intValue() + " 次，请先调用 reserve 锁定");
+                return result;
+            }
+            version = fresh.getVersion() == null ? 0L : fresh.getVersion();
+            before = freshReserved;
+            account = fresh;
+        }
         if (rows == 0) {
             throw new IllegalStateException("并发冲突或预留不足，确认消耗失败");
+        }
+        if (record.getBeforeBalance() == null || record.getBeforeBalance().compareTo(before) != 0
+                || record.getBalance() == null || record.getBalance().compareTo(before.subtract(cost)) != 0) {
+            record.setBeforeBalance(before);
+            record.setBalance(before.subtract(cost));
+            aiQuotaRecordMapper.updateAiQuotaRecord(record);
         }
         writeRequest(userId, "confirm", amount, workId, "consumed", null);
         logOperation("ai_quota", "confirm", "user", String.valueOf(userId), null, userId, "AI调用确认消耗" + amount + "次");
@@ -519,10 +629,36 @@ public class AiQuotaService {
             result.put("reservedQuota", before.intValue());
             return result;
         }
-        // 2) 乐观锁释放（预留→可用+累计补偿）
-        int rows = aiQuotaAccountMapper.updateRelease(userId, cost, version);
+        // 2) 乐观锁释放（预留→可用+累计补偿）：冲突时重读重试；预留被并发处理光则撤回流水按业务码返回。
+        int rows = 0;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            rows = aiQuotaAccountMapper.updateRelease(userId, cost, version);
+            if (rows > 0 || attempt == 2) {
+                break;
+            }
+            AiQuotaAccount fresh = aiQuotaAccountMapper.selectAiQuotaAccountByUserId(userId);
+            if (fresh == null) {
+                break;
+            }
+            BigDecimal freshReserved = fresh.getReservedQuota() == null ? BigDecimal.ZERO : fresh.getReservedQuota();
+            if (freshReserved.compareTo(cost) < 0) {
+                aiQuotaRecordMapper.deleteAiQuotaRecordById(record.getRecordId());
+                result.put("code", 400);
+                result.put("msg", "预留次数不足，当前预留: " + freshReserved.intValue() + " 次，无法释放");
+                return result;
+            }
+            version = fresh.getVersion() == null ? 0L : fresh.getVersion();
+            before = freshReserved;
+            account = fresh;
+        }
         if (rows == 0) {
             throw new IllegalStateException("并发冲突或预留不足，释放失败");
+        }
+        if (record.getBeforeBalance() == null || record.getBeforeBalance().compareTo(before) != 0
+                || record.getBalance() == null || record.getBalance().compareTo(before.subtract(cost)) != 0) {
+            record.setBeforeBalance(before);
+            record.setBalance(before.subtract(cost));
+            aiQuotaRecordMapper.updateAiQuotaRecord(record);
         }
         writeRequest(userId, "release", amount, workId, "refunded", null);
         logOperation("ai_quota", "release", "user", String.valueOf(userId), null, userId, "AI调用释放预留（失败补偿）" + amount + "次");
