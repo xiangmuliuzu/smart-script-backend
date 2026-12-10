@@ -22,3 +22,12 @@
 
 版权登记缴费单还有一个 `POST /api/v1/content/copyright/application/pay-order/{payOrderId}/direct-pay` 端点，跳过支付宝直接履约建申请并提交第三方，供测试链路打通「询价 → 缴费 → 登记」全流程，无需配置，任何环境可直接调用。
 
+## 订单与推广的测试直付（跳过支付）
+
+订单与作品推广各有同性质的测试直付端点，用于在未配置沙箱的环境里打通「下单 → 付款 → 交割」与「申请 → 审核 → 投放生效」：
+
+- `POST /api/v1/trade/order/{orderId}/pay/direct-pay`：订单按已付款进入交割，并作废该订单待支付的沙箱收款记录。
+- `POST /api/v1/trade/promotion/{applyId}/pay/direct-pay`：推广单置为 `paid`（`pay_status='paid'`、写入 `pay_time`、清空 `lock_expire_at`），同样作废待支付的沙箱收款记录。
+
+两者都复用各自的付款前校验（归属、状态、金额、锁坑有效期），不产生真实资金流水；沙箱可用时 App 支付页仍可扫码，「跳过支付」入口并列存在。
+

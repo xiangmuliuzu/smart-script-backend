@@ -189,4 +189,24 @@ public class AlipaySandboxPromotionPaymentService
             throw new IllegalStateException("支付宝沙箱服务暂不可用");
         }
     }
+
+    /**
+     * 测试直付：跳过支付宝沙箱，推广单直接按已付款生效（与订单直付、版权零元直付同性质）。
+     * 顺带作废该推广单尚未支付的沙箱收款记录，避免旧码在后续查单里被误结算。
+     */
+    @Transactional
+    public Map<String, Object> directPay(Long applyId, Long buyerId)
+    {
+        buyerApply(applyId, buyerId);
+        int changed = jdbc.update("UPDATE sys_promotion_application SET status='paid',pay_status='paid',"
+                + "pay_time=sysdate(),lock_expire_at=null,update_time=sysdate() "
+                + "WHERE apply_id=? AND status='approved' AND pay_status='unpaid'", applyId);
+        if (changed != 1)
+        {
+            throw new IllegalStateException("推广单状态已变化，请刷新后重试");
+        }
+        jdbc.update("UPDATE sandbox_alipay_promotion_payment SET status='CLOSED' "
+                + "WHERE apply_id=? AND status='PENDING'", applyId);
+        return Map.of("paid", true, "direct", true);
+    }
 }
