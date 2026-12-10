@@ -6,6 +6,7 @@ import java.text.SimpleDateFormat;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
@@ -18,6 +19,7 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ruoyi.common.utils.StringUtils;
 import com.smartscript.platform.content.domain.SysCopyrightApplication;
 import com.smartscript.platform.content.dto.copyright.AppCopyrightSupplementRequest;
@@ -36,6 +38,11 @@ import com.smartscript.platform.content.util.CopyrightStatusUtil;
 public class CopyrightThirdPartyMessageServiceImpl implements ICopyrightThirdPartyMessageService
 {
     private static final Logger log = LoggerFactory.getLogger(CopyrightThirdPartyMessageServiceImpl.class);
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    /** 旧合并拼接标记：存量 other_proof 可能含「原JSON + 标记 + 补正JSON」双段文本，合并时按段拆开。 */
+    private static final String SUPPLEMENT_MARKER = "\n--- supplement ---\n";
 
     public static final String TYPE_SUPPLEMENT_REQUIRED = "supplement_required";
     public static final String TYPE_NOTICE = "notice";
@@ -542,17 +549,81 @@ public class CopyrightThirdPartyMessageServiceImpl implements ICopyrightThirdPar
         return cal.getTime();
     }
 
-    private String mergeMaterials(String existing, String incoming)
+    /**
+     * 合并材料字段：existing 与 incoming 均为材料 JSON 数组字符串（[{url,filename,fileType}]），
+     * 合并为单个 JSON 数组回写。存量值可能含旧拼接标记（双段 JSON）或逗号分隔 URL，按段解析兜底；
+     * 历史实现直接拼接两段 JSON 导致详情页 JSON.parse 失败后按逗号硬切出残片行。
+     */
+    static String mergeMaterials(String existing, String incoming)
     {
-        if (StringUtils.isBlank(existing))
+        List<Object> merged = new ArrayList<>();
+        collectMaterials(merged, existing);
+        collectMaterials(merged, incoming);
+        if (merged.isEmpty())
         {
-            return incoming;
+            return StringUtils.isBlank(existing) ? incoming : existing;
         }
-        if (StringUtils.isBlank(incoming))
+        try
         {
-            return existing;
+            return MAPPER.writeValueAsString(merged);
         }
-        return existing + "\n--- supplement ---\n" + incoming;
+        catch (Exception e)
+        {
+            log.warn("合并申请材料序列化失败，回退拼接: {}", e.getMessage());
+            return StringUtils.isBlank(existing) ? incoming
+                    : StringUtils.isBlank(incoming) ? existing
+                    : existing + SUPPLEMENT_MARKER + incoming;
+        }
+    }
+
+    private static void collectMaterials(List<Object> out, String value)
+    {
+        if (StringUtils.isBlank(value))
+        {
+            return;
+        }
+        for (String segment : value.split(SUPPLEMENT_MARKER))
+        {
+            collectMaterialSegment(out, segment);
+        }
+    }
+
+    private static void collectMaterialSegment(List<Object> out, String segment)
+    {
+        String text = segment.trim();
+        if (text.isEmpty())
+        {
+            return;
+        }
+        try
+        {
+            Object parsed = MAPPER.readValue(text, Object.class);
+            if (parsed instanceof List)
+            {
+                out.addAll((List<?>) parsed);
+                return;
+            }
+            if (parsed instanceof String)
+            {
+                // 双重编码的 JSON 字符串：再解析一层
+                collectMaterialSegment(out, (String) parsed);
+                return;
+            }
+            out.add(parsed);
+            return;
+        }
+        catch (Exception ignored)
+        {
+            // 非 JSON：按旧的逗号分隔 URL 兜底逐个保留
+        }
+        for (String part : text.split(","))
+        {
+            String url = part.trim();
+            if (!url.isEmpty())
+            {
+                out.add(url);
+            }
+        }
     }
 
     /** 待补正状态但缺 open 补正单时补建。 */
