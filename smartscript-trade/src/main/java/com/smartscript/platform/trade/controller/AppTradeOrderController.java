@@ -246,7 +246,8 @@ public class AppTradeOrderController
     }
 
     /**
-     * 取消订单。仅买方可发起，且限「付款前」（confirmed，或未签完/待付款的 paying 且未实际付款）；付款后锁定。
+     * 取消订单。仅买方可发起，且限合同未签满、付款前（confirmed，或无合同免签单的 paying 且未实际付款）；
+     * 双方已签满或已付款均不可直接取消，细节在服务层收口。
      */
     @PostMapping("/{orderId}/cancel")
     public AppApiResponse<Void> cancel(@PathVariable Long orderId,

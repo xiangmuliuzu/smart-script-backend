@@ -65,4 +65,20 @@ class AppChapterAuthorServiceTest
         verify(chapterMapper).insertChapter(argThat(c -> "1".equals(c.getStatus()) && "0".equals(c.getIsFree())));
         verify(workMapper).refreshWorkAggregates(WORK_ID);
     }
+
+    @Test
+    @DisplayName("新增章节：content 缺省时落空串（content 列 NOT NULL 且无默认值）")
+    void createChapterNullContentBecomesEmpty()
+    {
+        when(chapterMapper.insertChapter(any(SysWorkChapter.class))).thenReturn(1);
+
+        AppChapterCreateRequest request = new AppChapterCreateRequest();
+        request.setChapterNo(2);
+        request.setChapterTitle("第二章");
+
+        service.createChapter(WORK_ID, request);
+
+        verify(chapterMapper).insertChapter(
+                argThat(c -> "".equals(c.getContent()) && Integer.valueOf(0).equals(c.getWordCount())));
+    }
 }

@@ -136,7 +136,8 @@ public class AppChapterAuthorServiceImpl implements IAppChapterAuthorService
         chapter.setWorkId(workId);
         chapter.setChapterNo(request.getChapterNo());
         chapter.setChapterTitle(request.getChapterTitle());
-        chapter.setContent(request.getContent());
+        // content 列为 NOT NULL 且无默认值：未写正文的新章也必须落空串，不能落 null
+        chapter.setContent(request.getContent() == null ? "" : request.getContent());
         chapter.setWordCount(countWords(request.getContent()));
         chapter.setSummary(clipSummary(request.getSummary()));
         chapter.setIsFree(DEFAULT_IS_FREE);

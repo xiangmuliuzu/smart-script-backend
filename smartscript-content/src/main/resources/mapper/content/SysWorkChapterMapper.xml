@@ -129,14 +129,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		  and chapter_no = #{chapterNo}
 	</select>
 
-	<!-- 用户端新增章节（word_count/status 由服务层给定；updated_at 由库 ON UPDATE 维护） -->
+	<!-- 用户端新增章节（word_count/status 由服务层给定；updated_at 由库 ON UPDATE 维护）
+	     content 列 NOT NULL 且无默认值：无条件写入，null 兜底为空串，避免省略该列导致插入失败 -->
 	<insert id="insertChapter" parameterType="SysWorkChapter" useGeneratedKeys="true" keyProperty="chapterId">
 		insert into sys_work_chapter
 		<trim prefix="(" suffix=")" suffixOverrides=",">
 			<if test="workId != null">work_id,</if>
 			<if test="chapterNo != null">chapter_no,</if>
 			<if test="chapterTitle != null">chapter_title,</if>
-			<if test="content != null">content,</if>
+			content,
 			<if test="wordCount != null">word_count,</if>
 			<if test="summary != null">summary,</if>
 			<if test="isFree != null">is_free,</if>
@@ -149,7 +150,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 			<if test="workId != null">#{workId},</if>
 			<if test="chapterNo != null">#{chapterNo},</if>
 			<if test="chapterTitle != null">#{chapterTitle},</if>
-			<if test="storageContent != null">#{storageContent},</if>
+			ifnull(#{storageContent}, ''),
 			<if test="wordCount != null">#{wordCount},</if>
 			<if test="summary != null">#{summary},</if>
 			<if test="isFree != null">#{isFree},</if>
