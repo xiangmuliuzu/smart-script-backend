@@ -14,6 +14,13 @@ public interface ISysCopyrightCertService
     
     byte[] downloadCert(Long certId);
 
+    /**
+     * 取证书文件的可访问地址：中心回填的真实文件地址（非 Mock 的 http(s) 链接）
+     * 原样返回；缺失或 Mock 地址时按证书内容生成 PDF 落盘到 profile 并返回相对路径。
+     * 生成失败返回入参 certUrl（可能为空），由调用方决定是否报错。
+     */
+    String ensureCertificateFileUrl(SysCopyrightCert cert);
+
     /** 从版权申请自动创建电子证书；已存在时返回 0/1 语义兼容旧调用。 */
     int createCertFromApplication(SysCopyrightApplication application);
 

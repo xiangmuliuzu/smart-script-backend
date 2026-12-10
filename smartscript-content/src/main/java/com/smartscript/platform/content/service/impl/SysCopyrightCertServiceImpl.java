@@ -1,15 +1,22 @@
 package com.smartscript.platform.content.service.impl;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Date;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import com.ruoyi.common.config.RuoYiConfig;
+import com.ruoyi.framework.storage.ProfileStorageService;
 import com.smartscript.platform.content.domain.SysCopyrightCert;
 import com.smartscript.platform.content.domain.SysCopyrightApplication;
 import com.smartscript.platform.content.mapper.SysCopyrightCertMapper;
 import com.smartscript.platform.content.service.ISysCopyrightCertService;
+import com.smartscript.platform.content.util.CertificatePdfRenderer;
 
 /**
  * 版权电子证书Service业务层处理
@@ -31,6 +38,12 @@ public class SysCopyrightCertServiceImpl implements ISysCopyrightCertService
     @Autowired
     private SysCopyrightCertMapper certMapper;
 
+    @Autowired
+    private CertificatePdfRenderer certificatePdfRenderer;
+
+    @Autowired
+    private ProfileStorageService profileStorageService;
+
     @Override
     public List<SysCopyrightCert> selectCertList(String status, String keyword)
     {
@@ -50,27 +63,68 @@ public class SysCopyrightCertServiceImpl implements ISysCopyrightCertService
     }
 
     /**
-     * 下载证书文件
-     * 
-     * 当前实现：返回Mock PDF文件用于开发测试
-     * 生产环境：需要从真实文件存储系统（OSS/本地存储）或版权中心下载实际PDF
-     * 
-     * @param certId 证书ID
-     * @return PDF文件字节数组
-     * @throws RuntimeException 当证书不存在或文件不存在时抛出
+     * 下载证书 PDF（按证书记录实时渲染；作品名称/权利人由 selectCertById 联表带出）。
      */
     @Override
     public byte[] downloadCert(Long certId)
     {
         SysCopyrightCert cert = certMapper.selectCertById(certId);
-        if (cert == null || cert.getCertUrl() == null) {
-            log.error("证书文件不存在, certId={}", certId);
-            throw new RuntimeException("证书文件不存在");
+        if (cert == null) {
+            log.error("证书不存在, certId={}", certId);
+            throw new RuntimeException("证书不存在");
         }
-        
-        // 当前使用Mock PDF实现，便于开发测试
-        // 生产环境需要根据 cert.getCertUrl() 从实际存储下载PDF文件
-        return generateMockPdf(cert);
+        try
+        {
+            return certificatePdfRenderer.renderCertificate(cert);
+        }
+        catch (IOException e)
+        {
+            log.error("证书 PDF 生成失败, certId={}", certId, e);
+            throw new RuntimeException("证书文件生成失败", e);
+        }
+    }
+
+    /**
+     * 证书文件可访问地址：真实文件地址原样返回；缺失或 Mock 地址时生成 PDF
+     * 落盘到 profile/uploadPath/copyright 并同步存储，返回 /profile 相对路径，
+     * 供 APP/创作者端免鉴权直链拉取（与上传素材同一分发口径）。
+     */
+    @Override
+    public String ensureCertificateFileUrl(SysCopyrightCert cert)
+    {
+        if (cert == null)
+        {
+            return null;
+        }
+        String stored = cert.getCertUrl();
+        if (stored != null && !stored.isBlank() && !isMockCertUrl(stored))
+        {
+            return stored;
+        }
+        try
+        {
+            byte[] pdf = certificatePdfRenderer.renderCertificate(cert);
+            String relative = "/profile/copyright/cert-" + cert.getCertId() + ".pdf";
+            Path target = Paths.get(RuoYiConfig.getUploadPath(), "copyright",
+                    "cert-" + cert.getCertId() + ".pdf");
+            Files.createDirectories(target.getParent());
+            Files.write(target, pdf);
+            profileStorageService.publishUrl(relative);
+            log.info("证书 PDF 已生成落盘: certId={}, path={}", cert.getCertId(), relative);
+            return relative;
+        }
+        catch (Exception e)
+        {
+            log.warn("证书 PDF 生成落盘失败, certId={}, 回退存量地址", cert.getCertId(), e);
+            return stored;
+        }
+    }
+
+    private static boolean isMockCertUrl(String url)
+    {
+        String value = url.trim().toLowerCase();
+        return value.startsWith("http://mock") || value.startsWith("https://mock")
+                || value.contains("mock-cert");
     }
 
     /**
@@ -139,54 +193,5 @@ public class SysCopyrightCertServiceImpl implements ISysCopyrightCertService
         return String.format("0x%s%s", 
             Long.toHexString(System.currentTimeMillis()),
             Integer.toHexString(application.getApplyId().intValue()));
-    }
-
-    /**
-     * 生成模拟的PDF证书文件
-     * 包含基本PDF结构和证书信息
-     * 
-     * @param cert 证书对象
-     * @return PDF文件字节数组
-     */
-    private byte[] generateMockPdf(SysCopyrightCert cert) {
-        // 最简单的PDF格式 - 包含基本PDF头和可显示文本
-        StringBuilder pdf = new StringBuilder();
-        pdf.append("%PDF-1.4\n");
-        pdf.append("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
-        pdf.append("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n");
-        pdf.append("3 0 obj\n<< /Type /Page /Parent 2 0 R /Resources 4 0 R /MediaBox [0 0 612 792] /Contents 5 0 R >>\nendobj\n");
-        pdf.append("4 0 obj\n<< /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >>\nendobj\n");
-        
-        String content = String.format(
-            "BT /F1 24 Tf 50 700 Td (Copyright Certificate) Tj ET " +
-            "BT /F1 14 Tf 50 650 Td (Certificate No: %s) Tj ET " +
-            "BT /F1 14 Tf 50 620 Td (Work ID: %s) Tj ET " +
-            "BT /F1 14 Tf 50 590 Td (Blockchain Hash:) Tj ET " +
-            "BT /F1 10 Tf 50 570 Td (%s) Tj ET " +
-            "BT /F1 14 Tf 50 540 Td (Status: %s) Tj ET " +
-            "BT /F1 14 Tf 50 510 Td (Apply Time: %s) Tj ET ",
-            cert.getCertNo() != null ? cert.getCertNo() : "",
-            cert.getWorkId() != null ? cert.getWorkId().toString() : "",
-            cert.getBlockchainHash() != null ? cert.getBlockchainHash() : "N/A",
-            cert.getStatus() != null ? cert.getStatus() : "",
-            cert.getApplyTime() != null ? cert.getApplyTime().toString() : ""
-        );
-        
-        String streamContent = String.format("5 0 obj\n<< /Length %d >>\nstream\n%s\nendstream\nendobj\n", 
-            content.length(), content);
-        pdf.append(streamContent);
-        
-        pdf.append("xref\n0 6\n");
-        pdf.append("0000000000 65535 f \n");
-        pdf.append("0000000009 00000 n \n");
-        pdf.append("0000000058 00000 n \n");
-        pdf.append("0000000115 00000 n \n");
-        pdf.append("0000000214 00000 n \n");
-        pdf.append("0000000301 00000 n \n");
-        pdf.append("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n");
-        pdf.append(String.valueOf(pdf.length()));
-        pdf.append("\n%%EOF");
-        
-        return pdf.toString().getBytes();
     }
 }

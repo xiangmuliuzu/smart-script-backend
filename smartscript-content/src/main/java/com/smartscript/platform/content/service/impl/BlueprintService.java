@@ -5,8 +5,12 @@ import static com.smartscript.platform.content.service.impl.StructuredWritingJso
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.NoSuchElementException;
 import java.util.ConcurrentModificationException;
 import java.util.LinkedHashMap;
 import java.util.Set;
@@ -26,10 +30,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.smartscript.platform.content.domain.SysWork;
+import com.smartscript.platform.content.domain.SysWorkLedger;
+import com.smartscript.platform.content.dto.AppAiWriteRecordInsert;
 import com.smartscript.platform.content.dto.AppWorkCreateRequest;
 import com.smartscript.platform.content.exception.AiServiceUnavailableException;
 import com.smartscript.platform.content.exception.AiQuotaInsufficientException;
 import com.smartscript.platform.content.mapper.AppAiWriteRecordMapper;
+import com.smartscript.platform.content.mapper.SysContentWorkMapper;
 import com.smartscript.platform.content.mapper.AppAiWriteRecordMapper.BlueprintRecord;
 import com.smartscript.platform.content.service.AiCallResult;
 import com.smartscript.platform.content.service.IAppWorkLedgerService;
@@ -64,6 +72,10 @@ public class BlueprintService
     /** 提示词配置服务（可缺省：缺省时回落内置默认） */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.smartscript.platform.content.service.AiPromptService promptService;
+
+    /** 按作品存图时的归属校验（缺省时该路径不可用，与可选注入口径一致） */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private SysContentWorkMapper workMapper;
 
     public BlueprintService(AiWriteServiceImpl ai, AppAiWriteRecordMapper records, IAppWorkManageService works,
             IAppWorkLedgerService ledgers, IdentityProvider identity, PlatformTransactionManager manager)
@@ -425,6 +437,326 @@ public class BlueprintService
             data.put("blueprint", asMap(blueprint));
             return data;
         });
+    }
+
+    /**
+     * 按作品写回图片资料（手动建作品 / 无 AI 起稿会话时用）：
+     * 已有确认会话则直接合并；没有时以当前台账为底还原一份结构化资料并新建
+     * 已确认会话再合并——手动添加的人物/物品生成三视图不再依赖先跑一次 AI 起稿。
+     * 还原口径与 APP 端 ledgerToBlueprint 对齐（主要人物/重要道具档案逐行解析）。
+     */
+    public Map<String, Object> saveMediaForWork(Long workId, Map<String, Object> mediaBody)
+    {
+        if (mediaBody == null || mediaBody.isEmpty())
+        {
+            throw new IllegalArgumentException("缺少图片资料");
+        }
+        JsonNode media = fromMap(mediaBody);
+        Long userId = identity.currentUserId();
+        return transaction.execute(status -> {
+            SysWork work = ownedWorkForMedia(userId, workId);
+            BlueprintRecord row = records.selectBlueprintByWork(userId, workId);
+            ObjectNode blueprint;
+            Long recordId;
+            String updatedAt = now();
+            if (row == null)
+            {
+                blueprint = blueprintFromLedger(ledgers.getLedger(workId));
+                mergeMedia(blueprint, media);
+                blueprint.put("status", CONFIRMED).put("updatedAt", updatedAt);
+                String output = blueprint.toString();
+                validateLength(output, 1_000_000, "作品资料");
+                AppAiWriteRecordInsert insert = new AppAiWriteRecordInsert();
+                insert.setUserId(userId);
+                insert.setWorkId(workId);
+                insert.setTitle(work.getTitle() == null ? "" : work.getTitle().strip());
+                insert.setWriteType(TYPE);
+                insert.setInputPrompt("{}");
+                insert.setOutputContent(output);
+                insert.setWordCount(output.length());
+                insert.setAiModel("");
+                insert.setTokensUsed(0);
+                insert.setStatus(CONFIRMED);
+                insert.setRemark("{\"confirmedWorkId\":" + workId + "}");
+                if (records.insertWriteRecord(insert) != 1 || insert.getRecordId() == null)
+                {
+                    throw new IllegalStateException("保存作品图片失败");
+                }
+                recordId = insert.getRecordId();
+            }
+            else
+            {
+                blueprint = parse(row.outputContent());
+                for (String section : MEDIA_SECTIONS.keySet()) {
+                    if (!blueprint.path(section).isArray()) {
+                        blueprint.putArray(section);
+                    }
+                }
+                mergeMedia(blueprint, media);
+                blueprint.put("status", row.status()).put("updatedAt", updatedAt);
+                String output = blueprint.toString();
+                validateLength(output, 1_000_000, "作品资料");
+                if (records.updateBlueprintOutput(userId, row.recordId(), output) != 1)
+                {
+                    throw new IllegalStateException("保存作品图片失败");
+                }
+                recordId = row.recordId();
+            }
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("sessionId", recordId);
+            data.put("status", CONFIRMED);
+            data.put("updatedAt", updatedAt);
+            data.put("blueprint", asMap(blueprint));
+            return data;
+        });
+    }
+
+    private SysWork ownedWorkForMedia(Long userId, Long workId)
+    {
+        if (workMapper == null)
+        {
+            throw new IllegalArgumentException("作品不存在");
+        }
+        SysWork work = workId == null ? null : workMapper.selectWorkById(workId);
+        if (work == null)
+        {
+            throw new NoSuchElementException("作品不存在");
+        }
+        if (userId == null || !Objects.equals(work.getAuthorId(), userId))
+        {
+            throw new SecurityException("无权操作该作品");
+        }
+        return work;
+    }
+
+    private static final Set<String> LEDGER_ROSTER_HEADERS = Set.of(
+            "姓名", "身份", "性格", "动机", "目标", "状态", "背景", "当前状态",
+            "主要人物", "人物", "角色", "人物关系", "人物便签", "人物增补", "新增人物",
+            "故事简介", "人物卡", "本章出场", "本章人物", "重要道具档案", "写法基线",
+            "世界观", "故事主线", "结尾悬念");
+
+    /** 台账十类自由文本 → 结构化资料（与 APP ledgerToBlueprint 同口径的最小还原）。 */
+    private static ObjectNode blueprintFromLedger(SysWorkLedger ledger)
+    {
+        ObjectNode blueprint = parse("{}");
+        ObjectNode storyCore = blueprint.putObject("storyCore");
+        String summary = ledger == null || ledger.getStorySummary() == null
+                ? "" : ledger.getStorySummary().strip();
+        storyCore.put("summary", summary);
+        storyCore.put("logline", summary.split("。", 2)[0]);
+
+        List<String> styleLines = cleanLines(ledger == null ? "" : ledger.getStyleGuide());
+        storyCore.put("narrativeStyle", styleLines.isEmpty() ? "" : styleLines.get(0));
+        storyCore.put("contentBoundary",
+                styleLines.size() > 1 ? String.join(" ", styleLines.subList(1, styleLines.size())) : "");
+
+        ObjectNode world = blueprint.putObject("world");
+        ObjectNode outline = blueprint.putObject("outline");
+        int planEpisodes = 12;
+        double minutes = 2.0;
+        ArrayNode rules = world.putArray("rules");
+        if (ledger != null)
+        {
+            for (String line : cleanLines(ledger.getStateBoard()))
+            {
+                int split = firstColon(line);
+                if (split <= 0) continue;
+                String label = line.substring(0, split).strip();
+                String detail = line.substring(split + 1).strip();
+                switch (label)
+                {
+                    case "核心冲突" -> storyCore.put("coreConflict", detail);
+                    case "结局基调" -> storyCore.put("endingTone", detail);
+                    case "世界观" -> world.put("setting", detail);
+                    default -> {
+                        if (label.startsWith("计划集数")) {
+                            try { planEpisodes = Integer.parseInt(detail.replaceAll("\\D", "")); } catch (RuntimeException ignored) { }
+                        } else if (label.startsWith("单集时长")) {
+                            try { minutes = Double.parseDouble(detail.replaceAll("[^0-9.]", "")); } catch (RuntimeException ignored) { }
+                        } else if (!detail.isEmpty()) {
+                            rules.addObject().put("name", label).put("detail", detail);
+                        }
+                    }
+                }
+            }
+            List<String> constraints = cleanLines(
+                    ledger.getThreads() == null || ledger.getThreads().isBlank()
+                            ? ledger.getForeshadow() : ledger.getThreads());
+            ArrayNode constraintArray = world.putArray("constraints");
+            for (String constraint : constraints) constraintArray.add(constraint);
+
+            String mainline = "";
+            String ending = "";
+            ArrayNode acts = outline.putArray("acts");
+            for (String line : cleanLines(ledger.getOutline()))
+            {
+                if (line.startsWith("故事主线")) { mainline = afterLabel(line); }
+                else if (line.startsWith("结尾悬念")) { ending = afterLabel(line); }
+                else if (line.matches("^#?[\\s>]*第\\s*[一二三四五六七八九十]\\s*幕.*$")) {
+                    acts.addObject().put("name", line.split("[：:（(]")[0].strip())
+                            .put("range", "").put("summary", afterLabel(line));
+                }
+            }
+            outline.put("mainline", mainline.isEmpty() ? summary.split("。", 2)[0] : mainline);
+            outline.put("endingHanger", ending);
+        }
+        blueprint.put("planEpisodes", planEpisodes);
+        blueprint.put("minutesPerEpisode", minutes);
+
+        ArrayNode characters = blueprint.putArray("characters");
+        Map<String, String> characterKeys = new LinkedHashMap<>();
+        if (ledger != null)
+        {
+            for (String line : cleanLines(ledger.getCharacters()))
+            {
+                ObjectNode character = parseLedgerCharacter(line);
+                if (character == null) continue;
+                characters.add(character);
+                characterKeys.put(text(character.path("name")), text(character.path("key")));
+            }
+        }
+        ArrayNode items = blueprint.putArray("items");
+        if (ledger != null)
+        {
+            boolean fromProps = false;
+            for (String line : cleanLines(ledger.getProps()))
+            {
+                ObjectNode item = parseLedgerProp(line);
+                if (item != null) { items.add(item); fromProps = true; }
+            }
+            if (!fromProps)
+            {
+                for (String line : cleanLines(ledger.getItems()))
+                {
+                    ObjectNode item = parseLedgerItem(line);
+                    if (item != null) items.add(item);
+                }
+            }
+        }
+        ArrayNode relations = blueprint.putArray("relations");
+        if (ledger != null)
+        {
+            Set<String> seenPairs = new HashSet<>();
+            for (String line : cleanLines(ledger.getRelations()))
+            {
+                int arrow = line.indexOf("↔");
+                if (arrow <= 0) continue;
+                String rest = line.substring(arrow + 1);
+                int split = firstColon(rest);
+                if (split <= 0) continue;
+                String a = characterKeys.get(line.substring(0, arrow).strip());
+                String b = characterKeys.get(rest.substring(0, split).strip());
+                if (a == null || b == null || a.equals(b)) continue;
+                String pair = a.compareTo(b) < 0 ? a + "|" + b : b + "|" + a;
+                if (!seenPairs.add(pair)) continue;
+                String label = rest.substring(split + 1).strip();
+                boolean dash = label.contains("虚线") || label.contains("隐瞒") || label.contains("质疑");
+                relations.addObject().put("a", a).put("b", b)
+                        .put("label", label.replaceAll("[（(]虚线[）)]", "").strip())
+                        .put("dash", dash);
+            }
+        }
+        blueprint.put("status", CONFIRMED);
+        blueprint.put("updatedAt", now());
+        return blueprint;
+    }
+
+    private static List<String> cleanLines(String value)
+    {
+        List<String> lines = new ArrayList<>();
+        if (value == null) return lines;
+        for (String line : value.replace("\r\n", "\n").split("\n"))
+        {
+            String cleaned = line.strip();
+            if (!cleaned.isEmpty()) lines.add(cleaned);
+        }
+        return lines;
+    }
+
+    private static int firstColon(String line)
+    {
+        int full = line.indexOf('：');
+        int half = line.indexOf(':');
+        if (full < 0) return half;
+        if (half < 0) return full;
+        return Math.min(full, half);
+    }
+
+    private static String afterLabel(String line)
+    {
+        int split = firstColon(line);
+        return split <= 0 ? "" : line.substring(split + 1).strip();
+    }
+
+    /** `姓名（年龄/性别）：身份｜外貌｜性格｜目标｜成长线｜秘密`，与 APP parseLedgerCharacters 对齐。 */
+    private static ObjectNode parseLedgerCharacter(String line)
+    {
+        int split = firstColon(line);
+        if (split <= 0) return null;
+        String head = line.substring(0, split).strip()
+                .replaceFirst("^[\\s#>*·•\\-]*", "").strip();
+        String name = head;
+        String age = "";
+        String gender = "";
+        int open = Math.max(head.indexOf('（'), head.indexOf('('));
+        if (open > 0)
+        {
+            name = head.substring(0, open).strip();
+            int close = Math.max(head.indexOf('）'), head.indexOf(')'));
+            String identity = close > open ? head.substring(open + 1, close) : "";
+            String[] parts = identity.split("[/／、,，]");
+            if (parts.length > 0) age = parts[0].strip();
+            if (parts.length > 1) gender = parts[1].strip();
+        }
+        if (name.isEmpty() || name.length() > 24 || LEDGER_ROSTER_HEADERS.contains(name)) return null;
+        String[] fields = line.substring(split + 1).split("[｜|]", -1);
+        ObjectNode node = parse("{}");
+        node.put("key", nameKey("c", name));
+        node.put("name", name);
+        node.put("age", age);
+        node.put("gender", gender);
+        node.put("role", fieldAt(fields, 0));
+        node.put("appearance", fieldAt(fields, 1));
+        node.put("trait", fieldAt(fields, 2));
+        node.put("goal", fieldAt(fields, 3));
+        node.put("growth", fieldAt(fields, 4));
+        node.put("secret", fieldAt(fields, 5));
+        return node;
+    }
+
+    /** `名称｜件数｜持有人｜状态｜外观`，与 APP parseLedgerProps 对齐。 */
+    private static ObjectNode parseLedgerProp(String line)
+    {
+        String[] cells = line.split("[｜|]", -1);
+        String name = cells.length == 0 ? "" : cells[0].strip();
+        if (name.isEmpty() || LEDGER_ROSTER_HEADERS.contains(name)) return null;
+        ObjectNode node = parse("{}");
+        node.put("key", nameKey("i", name));
+        node.put("name", name);
+        node.put("count", fieldAt(cells, 1));
+        node.put("owner", fieldAt(cells, 2));
+        node.put("state", fieldAt(cells, 3));
+        node.put("desc", fieldAt(cells, 4));
+        return node;
+    }
+
+    /** `名称：状态`（重要道具档案缺失时的台账物品行）。 */
+    private static ObjectNode parseLedgerItem(String line)
+    {
+        int split = firstColon(line);
+        if (split <= 0) return null;
+        String name = line.substring(0, split).strip();
+        if (name.isEmpty() || LEDGER_ROSTER_HEADERS.contains(name)) return null;
+        ObjectNode node = parse("{}");
+        node.put("key", nameKey("i", name));
+        node.put("name", name);
+        node.put("state", line.substring(split + 1).strip());
+        return node;
+    }
+
+    private static String fieldAt(String[] fields, int index)
+    {
+        return index < fields.length ? fields[index].strip() : "";
     }
 
     private static final Map<String, List<String>> MEDIA_SECTIONS = Map.of(

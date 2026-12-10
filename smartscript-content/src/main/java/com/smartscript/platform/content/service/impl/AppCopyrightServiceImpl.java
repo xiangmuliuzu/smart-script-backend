@@ -307,12 +307,14 @@ public class AppCopyrightServiceImpl implements IAppCopyrightService
             return null;
         }
 
-        if (StringUtils.isBlank(cert.getCertUrl()))
+        // 中心未回填真实文件（或 Mock 地址）时按证书内容生成 PDF 落盘，保证下载到的是正式证书版式
+        String url = copyrightCertService.ensureCertificateFileUrl(cert);
+        if (StringUtils.isBlank(url))
         {
             throw new IllegalArgumentException("证书文件不存在");
         }
 
-        return new AppCopyrightCertDownloadDto(cert.getCertUrl());
+        return new AppCopyrightCertDownloadDto(url);
     }
 
     @Override
