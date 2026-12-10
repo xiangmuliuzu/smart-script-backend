@@ -217,7 +217,8 @@ public class AppTradeInquiryController
     }
 
     /**
-     * 关闭询盘。
+     * 关闭询盘。买方（我发起的）或卖方（我收到的）任一参与方均可关闭，
+     * 状态机（pending/quoted/rejected → closed）与关闭通知在服务层收口，非参与方 403。
      */
     @PutMapping("/{id}/close")
     public AppApiResponse<Void> close(@PathVariable Long id)
@@ -229,9 +230,9 @@ public class AppTradeInquiryController
         }
 
         Long currentUserId = currentUserId();
-        if (!currentUserId.equals(inquiry.getBuyerId()))
+        if (!currentUserId.equals(inquiry.getBuyerId()) && !currentUserId.equals(inquiry.getSellerId()))
         {
-            return AppApiResponse.fail(403, "只有买方可以关闭询盘");
+            return AppApiResponse.fail(403, "只能关闭自己参与的询盘");
         }
 
         inquiryService.closeInquiry(id, String.valueOf(currentUserId));
