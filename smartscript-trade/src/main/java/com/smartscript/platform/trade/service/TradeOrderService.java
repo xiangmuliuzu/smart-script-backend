@@ -563,8 +563,9 @@ public class TradeOrderService
     }
 
     /**
-     * 取消订单（问题4）：付款前可取消——「双方签署完成前」（confirmed）与「待付款尚未付款」（paying 且 pay_time 为空）均允许。
-     * 无版权分流后新单成即 paying，若仅放行 confirmed 则此类单永不可取消；一旦实际付款（转 delivering）即锁定。
+     * 取消订单（问题4）：仅「合同未签满」时可取消——待签署（confirmed）与免签单待付款（paying 且 pay_time 为空、无合同）。
+     * 无版权分流后新单成即 paying，若仅放行 confirmed 则此类免签单永不可取消；但有合同的 paying 即双方已签满，
+     * 签满后合同已成立，任何一方均不可直接取消（须平台介入处理），一旦实际付款（转 delivering）同样锁定。
      * <p>
      * 仅买方可发起，卖方一律不可取消；CAS 落库（仅 confirmed/paying-未付款 可取消，防并发与付款竞态）；
      * 连带作废该订单下尚未签满的合同，避免残留合同被签署后试图把已取消订单推回 paying。
@@ -583,6 +584,12 @@ public class TradeOrderService
         if (operatorId == null || !operatorId.equals(order.getBuyerId()))
         {
             throw new RuntimeException("只有买方可以在付款前取消订单");
+        }
+        // 合同双方已签满（completed/archived）即不可直接取消：paying 且有合同正是签满后的状态，
+        // 不能与免签单（paying、无合同）混为一谈放行未付款取消。
+        if (hasSignedContract(orderId))
+        {
+            throw new RuntimeException("合同双方已签署完成，订单不可直接取消，如需终止请联系平台处理");
         }
         String prevStatus = order.getStatus();
         boolean cancellable = ORDER_STATUS_CONFIRMED.equals(prevStatus)
@@ -632,5 +639,14 @@ public class TradeOrderService
         String actorName = byBuyer ? order.getBuyerName() : order.getSellerName();
         notifyService.notifyOrderCancelled(orderId, order.getOrderNo(), order.getWorkTitle(),
                 actorName, reason, counterpartId);
+    }
+
+    /** 该订单下是否存在已签满的合同（completed/archived）：签满即合同成立，订单不可再直接取消。 */
+    private boolean hasSignedContract(Long orderId)
+    {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sys_contract WHERE order_id = ? AND status IN ('completed', 'archived')",
+                Integer.class, orderId);
+        return count != null && count > 0;
     }
 }

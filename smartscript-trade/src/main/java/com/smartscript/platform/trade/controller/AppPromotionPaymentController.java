@@ -63,4 +63,22 @@ public class AppPromotionPaymentController
             return AppApiResponse.fail(400, e.getMessage());
         }
     }
+
+    /** 临时直付：跳过支付宝沙箱，推广单直接按已付款生效（测试通道，与订单直付同性质）。 */
+    @PostMapping("/{applyId}/pay/direct-pay")
+    public AppApiResponse<Map<String, Object>> directPay(@PathVariable Long applyId)
+    {
+        try
+        {
+            return AppApiResponse.ok(paymentService.directPay(applyId, identityProvider.currentUserId()));
+        }
+        catch (IllegalArgumentException e)
+        {
+            return AppApiResponse.fail(404, e.getMessage());
+        }
+        catch (IllegalStateException e)
+        {
+            return AppApiResponse.fail(400, e.getMessage());
+        }
+    }
 }

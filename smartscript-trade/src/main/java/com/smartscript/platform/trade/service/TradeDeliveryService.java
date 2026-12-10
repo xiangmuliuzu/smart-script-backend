@@ -1,9 +1,12 @@
 package com.smartscript.platform.trade.service;
 
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -179,6 +182,10 @@ public class TradeDeliveryService
         }
         if (SysDelivery.STATUS_PENDING_CONFIRM.equals(delivery.getStatus()))
         {
+            // 存量待确认单可能在完整性校验收紧前提交、缺件却已流转到 pending_confirm：
+            // 确认收货前按已落库文件复验三件完整，缺件不放行完成（卖方补传须走新交割流程/联系平台）。
+            validateStoredFilesComplete(
+                    deliveryFileMapper.selectFilesByDeliveryId(delivery.getDeliveryId()), requiresCert(delivery));
             markDeliveryCompleted(delivery.getDeliveryId());
         }
     }
@@ -198,7 +205,7 @@ public class TradeDeliveryService
         {
             throw new RuntimeException("当前交割状态不可上传，需为 pending_upload");
         }
-        validateFiles(files);
+        validateFiles(files, requiresCert(delivery));
 
         deliveryFileMapper.deleteFilesByDeliveryId(deliveryId);
         Date now = new Date();
@@ -282,15 +289,17 @@ public class TradeDeliveryService
         deliveryMapper.updateDelivery(update);
     }
 
-    private void validateFiles(List<Map<String, Object>> files)
+    /**
+     * 交割三件材料完整性：作品源文件 source 与授权文档 doc 必传；作品有版权证书（交割单快照 certNo 非空）
+     * 时版权证书 cert 同样必传；other 仍为可选。缺一不可——此前仅校验 source，缺 doc/cert 也能提交并交割。
+     */
+    private void validateFiles(List<Map<String, Object>> files, boolean requireCert)
     {
         if (files == null || files.isEmpty())
         {
             throw new RuntimeException("请至少上传 1 个交割文件");
         }
-        // 必须含作品源文件（source）；版权证书 cert 可选（有无版权均可交易）。
-        // 无 cert 的交割可完成，但不会进入买方「版权」列表（见 TradeCopyrightService）。
-        boolean hasSource = false;
+        Set<String> types = new HashSet<>();
         for (Map<String, Object> item : files)
         {
             String fileName = str(item.get("fileName"));
@@ -304,15 +313,53 @@ public class TradeDeliveryService
             {
                 throw new RuntimeException("不支持的文件类型：" + fileType + "，允许 cert/source/doc/other");
             }
-            if (SysDeliveryFile.TYPE_SOURCE.equals(fileType))
+            types.add(fileType);
+        }
+        requireCompleteMaterials(types, requireCert);
+    }
+
+    /** 确认收货前对已落库文件复验完整性（与上传校验同口径），防缺件存量单借确认收货绕过。 */
+    private void validateStoredFilesComplete(List<SysDeliveryFile> files, boolean requireCert)
+    {
+        Set<String> types = new HashSet<>();
+        if (files != null)
+        {
+            for (SysDeliveryFile file : files)
             {
-                hasSource = true;
+                if (file != null && StringUtils.isNotEmpty(file.getFileType()))
+                {
+                    types.add(file.getFileType());
+                }
             }
         }
-        if (!hasSource)
+        requireCompleteMaterials(types, requireCert);
+    }
+
+    private void requireCompleteMaterials(Set<String> types, boolean requireCert)
+    {
+        List<String> missing = new ArrayList<>();
+        if (!types.contains(SysDeliveryFile.TYPE_SOURCE))
         {
-            throw new RuntimeException("必须上传作品源文件（fileType=source）");
+            missing.add("作品源文件（fileType=source）");
         }
+        if (!types.contains(SysDeliveryFile.TYPE_DOC))
+        {
+            missing.add("授权文档（fileType=doc）");
+        }
+        if (requireCert && !types.contains(SysDeliveryFile.TYPE_CERT))
+        {
+            missing.add("版权证书（fileType=cert）");
+        }
+        if (!missing.isEmpty())
+        {
+            throw new RuntimeException("交割材料不完整，必须上传：" + String.join("、", missing));
+        }
+    }
+
+    /** 作品已发证（交割单快照 certNo 非空）时版权证书为必交件；无版权作品无证书可交，不强制。 */
+    private boolean requiresCert(SysDelivery delivery)
+    {
+        return delivery != null && StringUtils.isNotEmpty(delivery.getCertNo());
     }
 
     private boolean isAllowedType(String fileType)
