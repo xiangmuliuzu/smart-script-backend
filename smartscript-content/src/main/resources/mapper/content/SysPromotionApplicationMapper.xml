@@ -106,6 +106,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		<if test="excludeId != null">and apply_id != #{excludeId}</if>
 	</select>
 
+	<!-- 同一作品同期只能占一个坑位（App 推广向导文案的承诺）：失效单（approved 且锁坑已过）不拦 -->
+	<select id="countWorkPeriodConflicts" resultType="int">
+		select count(*) from sys_promotion_application
+		where work_id = #{workId}
+		  and start_time &lt; #{endTime} and end_time &gt; #{startTime}
+		  and (status = 'pending' or status = 'paid' or (status = 'approved' and lock_expire_at &gt; #{now}))
+		<if test="excludeId != null">and apply_id != #{excludeId}</if>
+	</select>
+
 	<insert id="insertApplication" parameterType="com.smartscript.platform.content.domain.SysPromotionApplication"
 	        useGeneratedKeys="true" keyProperty="applyId">
 		insert into sys_promotion_application(

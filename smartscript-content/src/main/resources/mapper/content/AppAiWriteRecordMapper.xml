@@ -28,6 +28,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
 	<resultMap type="com.smartscript.platform.content.dto.AppAiWriteRecordItem" id="AppAiWriteRecordItemResult">
 		<id     property="recordId"      column="record_id"      />
+		<result property="workId"        column="work_id"        />
 		<result property="title"         column="title"          />
 		<result property="writeType"     column="write_type"     />
 		<result property="inputPrompt"   column="input_prompt"   />
@@ -40,7 +41,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 	</resultMap>
 
 	<select id="selectWriteRecordsByUser" resultMap="AppAiWriteRecordItemResult">
-		select record_id, title, write_type, input_prompt, output_content,
+		select record_id, work_id, title, write_type, input_prompt, output_content,
 		       word_count, ai_model, tokens_used, status, created_at
 		from sys_ai_write_record
 		where user_id = #{userId}

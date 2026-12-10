@@ -21,6 +21,10 @@ public interface SysPromotionApplicationMapper
             @Param("now") Date now, @Param("excludeId") Long excludeId,
             @Param("exclusive") Integer exclusive);
 
+    /** 同一作品在重叠时段内的在途/生效申请数（pending、锁坑未过期的 approved、paid） */
+    int countWorkPeriodConflicts(@Param("workId") Long workId, @Param("startTime") Date startTime,
+            @Param("endTime") Date endTime, @Param("now") Date now, @Param("excludeId") Long excludeId);
+
     int insertApplication(SysPromotionApplication app);
 
     int updateAudit(SysPromotionApplication app);

@@ -41,6 +41,8 @@ import com.smartscript.platform.content.service.IPromotionService;
  *    审核通过后锁坑 48 小时（approved + unpaid），超时自动释放（派生，不依赖定时任务）。
  * 2. 审核/免费直上在同一事务内 SELECT ... FOR UPDATE 锁 slot 行，再校验冲突，避免并发超卖。
  * 3. 投放中 / 待生效 / 已结束 全部由时间窗派生，不额外维护状态列。
+ * 4. 同一作品在重叠时段内只能有一条在途/生效申请（pending、锁坑未过期的 approved、paid），
+ *    对应 App 推广向导「同一作品同一时段只能占一个坑位」；管理端免费直上不受此限，属运营覆盖。
  *
  * @author xiangsipeng
  */
@@ -544,6 +546,7 @@ public class PromotionServiceImpl implements IPromotionService
         Date end = new Date(start.getTime() + TimeUnit.DAYS.toMillis(request.getDays()));
 
         assertNoConflict(slot.getSlotType(), slot.getSlotNo(), start, end, null, 1);
+        assertNoWorkPeriodConflict(work.getWorkId(), start, end, null);
 
         SysPromotionApplication app = new SysPromotionApplication();
         app.setApplyNo(nextApplyNo("PR"));
@@ -704,6 +707,15 @@ public class PromotionServiceImpl implements IPromotionService
         if (conflicts > 0)
         {
             throw new IllegalStateException("该位次在所选时段内已被占用，请调整时段或位次");
+        }
+    }
+
+    private void assertNoWorkPeriodConflict(Long workId, Date start, Date end, Long excludeId)
+    {
+        int conflicts = applicationMapper.countWorkPeriodConflicts(workId, start, end, new Date(), excludeId);
+        if (conflicts > 0)
+        {
+            throw new IllegalStateException("同一作品在所选时段已有推广申请，请先取消原申请或调整投放时段");
         }
     }
 
