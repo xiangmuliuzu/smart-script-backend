@@ -169,6 +169,20 @@ public class AppAiController
         return structuredResponse(() -> blueprints.saveMedia(sessionId, body));
     }
 
+    /**
+     * 按作品写回图片资料（作品没有 AI 起稿会话时）：以台账为准还原资料并合并图片。
+     *
+     * @param workId 作品ID
+     * @param body 同 {@link #saveBlueprintMedia} 的 media 结构
+     * @return data = {sessionId, status, updatedAt, blueprint}
+     */
+    @PutMapping("/works/{workId}/blueprint/media")
+    public AppApiResponse<Map<String, Object>> saveBlueprintMediaForWork(@PathVariable Long workId,
+            @RequestBody(required = false) Map<String, Object> body)
+    {
+        return structuredResponse(() -> blueprints.saveMediaForWork(workId, body));
+    }
+
     @PostMapping(value = "/chapter-draft/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<StreamingResponseBody> draftChapter(@RequestBody(required = false) ChapterDraftService.Request body,
             HttpServletRequest request)
