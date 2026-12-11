@@ -26,6 +26,8 @@
         <result property="durationHours"     column="duration_hours" />
         <result property="dueAt"             column="due_at" />
         <result property="overdue"           column="is_overdue" />
+        <result property="roundStatus"       column="round_status" />
+        <result property="roundPauseAt"      column="round_pause_at" />
         <result property="createdAt"       column="created_at" />
         <result property="updatedAt"       column="updated_at" />
         <result property="createBy"        column="create_by" />
@@ -49,6 +51,31 @@
     </resultMap>
 
     <!-- 任务查询可复用片段：列 / 连接 / where 条件（selectDemandList、selectDemandPage、countDemandList 共用，避免漂移） -->
+    <!-- 活动轮计时暂停标记：交付进入 AI 审核/人工验收后，本轮 due_at 不再前进（审核耗时在恢复计时时才补回），
+         列表与卡片若继续按 due_at 倒数就会把「还在验收」显示成「已逾期」。
+         活动轮定义与 SysDemandStageMapper.selectActiveStage 严格一致（已激活 + 未通过 + stage_order 最小）。
+         round_pause_at：计时冻结的那一刻（AI 审核中取 submitted_at；转人工时 AI 耗时已补回 due_at，
+         故取 ai_reviewed_at），未处于审核暂停则为 null；剩余 = due_at - round_pause_at 在审核期间恒定。 -->
+    <sql id="activeRoundTimerCols">
+        (select case s.status
+                    when 'ai_reviewing' then s.submitted_at
+                    when 'submitted' then coalesce(s.ai_reviewed_at, s.submitted_at)
+                    else null end
+           from sys_demand_stage s
+          where s.demand_id = d.demand_id
+            and s.started_at is not null
+            and s.status in ('pending', 'ai_reviewing', 'submitted', 'rejected')
+          order by s.stage_order asc
+          limit 1) as round_pause_at,
+        (select s.status
+           from sys_demand_stage s
+          where s.demand_id = d.demand_id
+            and s.started_at is not null
+            and s.status in ('pending', 'ai_reviewing', 'submitted', 'rejected')
+          order by s.stage_order asc
+          limit 1) as round_status
+    </sql>
+
     <sql id="demandColumns">
         d.demand_id, d.demand_no, d.client_id, d.title, d.genre_id, d.tags, d.budget, d.deadline,
         d.requirement, d.contact_info, d.submission_count, d.total_episodes, d.status,
@@ -60,7 +87,8 @@
         d.created_at, d.updated_at, d.create_by, d.create_time, d.update_by, d.update_time, d.remark,
         uc.nick_name as client_name,
         ua.nick_name as accepted_creator_name,
-        sw.title as source_work_title
+        sw.title as source_work_title,
+        <include refid="activeRoundTimerCols" />
     </sql>
 
     <sql id="demandJoins">
@@ -181,7 +209,8 @@
                d.created_at, d.updated_at, d.create_by, d.create_time, d.update_by, d.update_time, d.remark,
                uc.nick_name as client_name,
                ua.nick_name as accepted_creator_name,
-               sw.title as source_work_title
+               sw.title as source_work_title,
+               <include refid="activeRoundTimerCols" />
         from sys_demand d
         left join sys_user uc on d.client_id = uc.user_id
         left join sys_user ua on d.accepted_creator_id = ua.user_id

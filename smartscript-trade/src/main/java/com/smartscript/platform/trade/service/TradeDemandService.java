@@ -1356,8 +1356,12 @@ public class TradeDemandService
         {
             throw new RuntimeException("延时时长（小时）必须大于0");
         }
-        // 与申请延时同口径：已提交/AI审核中计时已暂停，此时挪 due_at 会与恢复计时的补时叠加
-        requireDeliverableStage(stage);
+        // 审核暂停中（AI 审核中/待人工验收）同样允许自延：审核耗时的补时按 submitted_at、ai_reviewed_at
+        // 这两个固定时间点算，与这里顺延 due_at 不重叠，不会双重顺延；只有待处理申请需要挡（见下）。
+        if (SysDemandStage.STAGE_STATUS_APPROVED.equals(stage.getStatus()))
+        {
+            throw new RuntimeException("该轮已验收通过，无需延时");
+        }
         if (stage.getDueAt() == null) throw new RuntimeException("该轮尚未激活，无截止时间可顺延");
         // 存在待处理申请时先自延再审核会造成双重顺延，一次动作只做一件事
         extendApplyMapper.lockStage(stageId);

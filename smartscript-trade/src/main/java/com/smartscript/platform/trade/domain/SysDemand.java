@@ -51,6 +51,17 @@ public class SysDemand extends BaseEntity
 
     private Integer overdue;
 
+    /** 当前活动轮状态（非表字段，随列表/详情下发）：pending / ai_reviewing / submitted / rejected */
+    private String roundStatus;
+
+    /**
+     * 当前活动轮计时冻结的那一刻（非表字段）：交付进入 AI 审核或人工验收时为该轮提交/审核完成时间，
+     * 未暂停为 null。审核期间 due_at 不动（耗时在恢复计时时才补回），
+     * 前端剩余时限须按 due_at - roundPauseAt 取值，否则会显示成已逾期。
+     */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    private Date roundPauseAt;
+
     /** 托管/押金资金状态（入账走支付宝沙箱，出账记账） */
     private BigDecimal escrowAmount;
     private String escrowStatus;
@@ -132,6 +143,10 @@ public class SysDemand extends BaseEntity
     public void setDueAt(Date dueAt) { this.dueAt = dueAt; }
     public Integer getOverdue() { return overdue; }
     public void setOverdue(Integer overdue) { this.overdue = overdue; }
+    public String getRoundStatus() { return roundStatus; }
+    public void setRoundStatus(String roundStatus) { this.roundStatus = roundStatus; }
+    public Date getRoundPauseAt() { return roundPauseAt; }
+    public void setRoundPauseAt(Date roundPauseAt) { this.roundPauseAt = roundPauseAt; }
     public String getAcceptedCreatorName() { return acceptedCreatorName; }
     public void setAcceptedCreatorName(String acceptedCreatorName) { this.acceptedCreatorName = acceptedCreatorName; }
     public BigDecimal getEscrowAmount() { return escrowAmount; }
