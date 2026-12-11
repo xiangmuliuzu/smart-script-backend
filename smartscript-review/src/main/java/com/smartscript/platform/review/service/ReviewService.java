@@ -103,6 +103,7 @@ public class ReviewService {
         aiInfo.put("level", record.getAiRiskLevel());
         java.util.List<String> keywords = new java.util.ArrayList<>();
         java.util.List<String> aiQuotes = new java.util.ArrayList<>();
+        java.util.Map<String, String> quoteReasons = new java.util.HashMap<>();
         if (record.getAiResult() != null) {
             try {
                 com.fasterxml.jackson.databind.JsonNode node = new com.fasterxml.jackson.databind.ObjectMapper().readTree(record.getAiResult());
@@ -126,6 +127,10 @@ public class ReviewService {
                         String q = iss.path("quote").asText("").trim();
                         if (!q.isEmpty() && !aiQuotes.contains(q)) {
                             aiQuotes.add(q);
+                            String reason = iss.path("reason").asText("").trim();
+                            if (!reason.isEmpty()) {
+                                quoteReasons.put(q, reason);
+                            }
                         }
                     }
                 }
@@ -157,6 +162,9 @@ public class ReviewService {
                     java.util.Map<String, Object> hit = new java.util.HashMap<>();
                     hit.put("word", q);
                     hit.put("snippet", snippetAround(text, idx, q.length(), 30));
+                    if (quoteReasons.containsKey(q)) {
+                        hit.put("reason", quoteReasons.get(q));
+                    }
                     hits.add(hit);
                 }
             }
@@ -181,6 +189,9 @@ public class ReviewService {
                     java.util.Map<String, Object> hit = new java.util.HashMap<>();
                     hit.put("word", q);
                     hit.put("snippet", snippetAround(summary, idx, q.length(), 30));
+                    if (quoteReasons.containsKey(q)) {
+                        hit.put("reason", quoteReasons.get(q));
+                    }
                     hits.add(hit);
                 }
             }

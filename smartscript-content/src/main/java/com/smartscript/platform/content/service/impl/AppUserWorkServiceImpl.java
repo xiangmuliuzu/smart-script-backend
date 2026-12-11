@@ -2,11 +2,16 @@ package com.smartscript.platform.content.service.impl;
 
 import java.text.SimpleDateFormat;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -65,6 +70,7 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
     private static final int MAX_WORK_TAGS = 7;
     private static final Map<String, String> TAG_TYPE_NAMES = Map.of(
             "hot", "主分类", "theme", "主题", "role", "角色", "plot", "情节");
+    private static final ObjectMapper REVIEW_JSON = new ObjectMapper();
 
     private final SysContentWorkMapper workMapper;
     private final SysWorkChapterMapper chapterMapper;
@@ -771,12 +777,75 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
         record.setStatus("ai_reviewing");
         reviewRecordMapper.insertRecord(record);
 
-        // 拼待审核内容：作品标题+简介 + 前若干章正文（每章截断，避免 token 过长）
-        String content = buildAiReviewContent(work);
-        // 风控：提交前整体敏感词检查
-        riskCheckService.checkContentOrThrow(userId, content);
+        // 提交前校验正文：空作品/空章节不生成审核单，避免 AI 对空内容给出 100 分
+        List<SysWorkChapter> reviewChapters = chapterMapper.selectChapterListWithContentByWorkId(workId);
+        int totalChars = 0;
+        if (reviewChapters != null)
+        {
+            for (SysWorkChapter ch : reviewChapters)
+            {
+                String body = ch.getContent();
+                if (body != null)
+                {
+                    totalChars += body.replaceAll("<[^>]+>", "").replaceAll("\\s+", "").length();
+                }
+            }
+        }
+        if (reviewChapters == null || reviewChapters.isEmpty() || totalChars < 100)
+        {
+            throw new IllegalArgumentException("作品正文为空或不足 100 字，请补充章节内容后再提交审核");
+        }
+
+        // 拼待审核内容：首次全量审；已审核过的作品只审新增/修改章节。
+        // fullContent 始终是全书，用于词库确定性检查和总分兜底；reviewContent 只装本次要送 AI 的章节。
+        String previousAiResultRaw = findPreviousAiResult(workId);
+        Map<Integer, String> previousHashes = parseChapterHashes(previousAiResultRaw);
+        // 上次审过的章节必须仍全部存在才可增量；新增章节允许增量，删除章节则回退全量。
+        java.util.Set<Integer> currentChapterNos = new java.util.HashSet<>();
+        for (SysWorkChapter ch : reviewChapters)
+        {
+            currentChapterNos.add(ch.getChapterNo() == null ? 0 : ch.getChapterNo());
+        }
+        boolean structureIntact = !previousHashes.isEmpty()
+                && currentChapterNos.containsAll(previousHashes.keySet());
+        String previousAiResult = structureIntact ? previousAiResultRaw : null;
+        boolean incremental = structureIntact;
+        List<SysWorkChapter> changedChapters = new ArrayList<>();
+        for (SysWorkChapter ch : reviewChapters)
+        {
+            int no = ch.getChapterNo() == null ? 0 : ch.getChapterNo();
+            String hash = chapterHash(ch);
+            if (!incremental || !hash.equals(previousHashes.get(no)))
+            {
+                changedChapters.add(ch);
+            }
+        }
+        if (incremental && changedChapters.isEmpty())
+        {
+            throw new IllegalArgumentException("没有新增或修改的章节，无需重复提交审核");
+        }
+
+        String fullContent = buildAiReviewContent(work, reviewChapters, true);
+        if (fullContent.isBlank())
+        {
+            throw new IllegalArgumentException("作品正文为空，请先创作章节内容再提交审核");
+        }
+        String reviewContent = buildAiReviewContent(work, changedChapters, !incremental);
+        List<Map<String, Object>> reviewChapterMeta = new ArrayList<>();
+        for (SysWorkChapter ch : changedChapters)
+        {
+            Map<String, Object> meta = new LinkedHashMap<>();
+            meta.put("chapterNo", ch.getChapterNo() == null ? 0 : ch.getChapterNo());
+            meta.put("chapterTitle", ch.getChapterTitle() == null ? "" : ch.getChapterTitle());
+            meta.put("content", ch.getContent() == null ? "" : ch.getContent());
+            meta.put("hash", chapterHash(ch));
+            reviewChapterMeta.add(meta);
+        }
+        // 风控：提交前整体敏感词检查（全书，含未改动章节）
+        riskCheckService.checkContentOrThrow(userId, fullContent);
         final Long reviewId = record.getReviewId();
-        log.info("作品提交审核，reviewId={}, workId={}，异步触发AI初审", reviewId, workId);
+        log.info("作品提交审核，reviewId={}, workId={}，模式={}，本次送审章节={}/{}",
+                reviewId, workId, incremental ? "增量" : "全量", changedChapters.size(), reviewChapters.size());
 
         // 事务提交后再异步调 AI；无事务同步时（如单测）直接异步执行
         if (TransactionSynchronizationManager.isSynchronizationActive())
@@ -786,22 +855,23 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
                 @Override
                 public void afterCommit()
                 {
-                    runAiReviewAsync(reviewId, content);
+                    runAiReviewAsync(reviewId, fullContent, reviewContent, reviewChapterMeta, previousAiResult);
                 }
             });
         }
         else
         {
-            runAiReviewAsync(reviewId, content);
+            runAiReviewAsync(reviewId, fullContent, reviewContent, reviewChapterMeta, previousAiResult);
         }
     }
 
-    private void runAiReviewAsync(Long reviewId, String content)
+    private void runAiReviewAsync(Long reviewId, String fullContent, String reviewContent,
+                                  List<Map<String, Object>> reviewChapters, String previousAiResult)
     {
         CompletableFuture.runAsync(() -> {
             try
             {
-                aiReviewService.score(reviewId, content);
+                aiReviewService.scoreWork(reviewId, fullContent, reviewContent, reviewChapters, previousAiResult);
             }
             catch (Exception e)
             {
@@ -810,29 +880,105 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
         });
     }
 
-    /** 拼接 AI 初审待审内容：标题 + 简介 + 前5章正文（每章最多800字） */
-    private String buildAiReviewContent(SysWork work)
+    /** 取最近一条带章节快照的审核结果；旧记录没有快照时返回 null，按首次全量审处理。 */
+    private String findPreviousAiResult(Long workId)
     {
-        StringBuilder sb = new StringBuilder();
-        sb.append("标题：").append(work.getTitle() == null ? "" : work.getTitle()).append("\n");
-        if (work.getSummary() != null && !work.getSummary().isBlank())
+        List<SysWorkReviewRecord> records = reviewRecordMapper.selectByWorkId(workId);
+        if (records == null)
         {
-            sb.append("简介：").append(work.getSummary()).append("\n");
+            return null;
         }
-        List<SysWorkChapter> chapters = chapterMapper.selectChapterListWithContentByWorkId(work.getWorkId());
-        int limit = Math.min(chapters == null ? 0 : chapters.size(), 5);
-        for (int i = 0; i < limit; i++)
+        for (SysWorkReviewRecord r : records)
         {
-            SysWorkChapter ch = chapters.get(i);
-            sb.append("\n【第").append(ch.getChapterNo() == null ? (i + 1) : ch.getChapterNo())
-              .append("章 ").append(ch.getChapterTitle() == null ? "" : ch.getChapterTitle()).append("】\n");
-            String body = ch.getContent();
-            if (body != null)
+            String ai = r.getAiResult();
+            if (ai != null && ai.contains("\"chapterSnapshots\""))
             {
-                sb.append(body.length() > 800 ? body.substring(0, 800) : body);
+                return ai;
             }
         }
-        return sb.length() > 6000 ? sb.substring(0, 6000) : sb.toString();
+        return null;
+    }
+
+    private Map<Integer, String> parseChapterHashes(String previousAiResult)
+    {
+        Map<Integer, String> hashes = new LinkedHashMap<>();
+        if (previousAiResult == null || previousAiResult.isBlank())
+        {
+            return hashes;
+        }
+        try
+        {
+            JsonNode root = REVIEW_JSON.readTree(previousAiResult);
+            JsonNode snapshots = root.path("chapterSnapshots");
+            if (snapshots.isArray())
+            {
+                for (JsonNode node : snapshots)
+                {
+                    int no = node.path("chapterNo").asInt(0);
+                    String hash = node.path("hash").asText(null);
+                    if (no > 0 && hash != null && !hash.isBlank())
+                    {
+                        hashes.put(no, hash);
+                    }
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            log.warn("解析上次审核章节快照失败，按全量审核处理: {}", e.getMessage());
+        }
+        return hashes;
+    }
+
+    /** 章节指纹：标题+正文的 MD5，用于判断章节是否新增或修改。 */
+    private String chapterHash(SysWorkChapter ch)
+    {
+        String raw = (ch.getChapterTitle() == null ? "" : ch.getChapterTitle())
+                + "\n" + (ch.getContent() == null ? "" : ch.getContent());
+        try
+        {
+            MessageDigest md = MessageDigest.getInstance("MD5");
+            byte[] digest = md.digest(raw.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte b : digest)
+            {
+                hex.append(String.format("%02x", b));
+            }
+            return hex.toString();
+        }
+        catch (Exception e)
+        {
+            return Integer.toHexString(raw.hashCode());
+        }
+    }
+
+    /** 拼接 AI 初审待审内容：标题 + 简介 + 指定章节正文（不再按总字数截断，分批由 AI 服务处理） */
+    private String buildAiReviewContent(SysWork work, List<SysWorkChapter> chapters, boolean includeIntro)
+    {
+        StringBuilder sb = new StringBuilder();
+        if (includeIntro)
+        {
+            sb.append("标题：").append(work.getTitle() == null ? "" : work.getTitle()).append("\n");
+            if (work.getSummary() != null && !work.getSummary().isBlank())
+            {
+                sb.append("简介：").append(work.getSummary()).append("\n");
+            }
+        }
+        if (chapters != null)
+        {
+            for (int i = 0; i < chapters.size(); i++)
+            {
+                SysWorkChapter ch = chapters.get(i);
+                sb.append("\n【第").append(ch.getChapterNo() == null ? (i + 1) : ch.getChapterNo())
+                  .append("章 ").append(ch.getChapterTitle() == null ? "" : ch.getChapterTitle()).append("】\n");
+                String body = ch.getContent();
+                if (body != null)
+                {
+                    sb.append(body);
+                }
+            }
+        }
+        return sb.toString();
     }
 
     @Override

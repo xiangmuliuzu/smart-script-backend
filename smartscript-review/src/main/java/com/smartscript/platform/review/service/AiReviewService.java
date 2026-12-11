@@ -20,10 +20,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * AI审核规则服务：作品提交后触发，读取启用规则 → 拼提示词 → 调用AI（DeepSeek）→ 打分 → 落库
@@ -68,6 +71,9 @@ public class AiReviewService {
                     + "若正文确实没有明显字面违规内容则issues为空数组）。"
                     + "若内容没有问题，keywords为空数组[]、issues为空数组[]、score=100、level=low。";
 
+    /** 单批送审字符上限：约 1.2 万字，兼顾上下文长度与调用次数。 */
+    private static final int REVIEW_BATCH_CHARS = 12000;
+
     /** 复用内容创作同一套 DeepSeek 配置；未配置 api-key 时走 Mock 兜底 */
     @Value("${AI_BASE_URL:https://api.deepseek.com}")
     private String aiBaseUrl;
@@ -98,6 +104,27 @@ public class AiReviewService {
      */
     @Transactional
     public Map<String, Object> score(Long reviewId, String content) {
+        return scoreInternal(reviewId, content, null, null, null);
+    }
+
+    /**
+     * 作品审核：全书内容 + 本次实际送审章节 + 上次章节快照。
+     * 首次提交 chapters 为全部章节；再次提交只传新增/修改章节，未改章节沿用上次快照。
+     *
+     * @param reviewId         审核记录ID
+     * @param fullContent      全书内容（标题/简介/全部章节），用于词库确定性检查
+     * @param reviewContent    本次送 AI 的章节内容（增量时只含新增/修改章节）
+     * @param reviewChapters   本次送审章节元信息：chapterNo/chapterTitle/content/hash
+     * @param previousAiResult 上次审核的 ai_result JSON（含 chapterSnapshots），首次为 null
+     */
+    @Transactional
+    public Map<String, Object> scoreWork(Long reviewId, String fullContent, String reviewContent,
+                                         List<Map<String, Object>> reviewChapters, String previousAiResult) {
+        return scoreInternal(reviewId, fullContent, reviewContent, reviewChapters, previousAiResult);
+    }
+
+    private Map<String, Object> scoreInternal(Long reviewId, String fullContent, String reviewContent,
+                                              List<Map<String, Object>> reviewChapters, String previousAiResult) {
         Map<String, Object> result = new HashMap<>();
         if (reviewId == null) {
             result.put("code", 400);
@@ -111,7 +138,9 @@ public class AiReviewService {
             return result;
         }
         // 1)-4) 规则/词库/提示词/AI 打分与合并（与任务交付物 AI 审核复用同一套流程）
-        Map<String, Object> judged = scoreContent(content);
+        Map<String, Object> judged = (reviewChapters == null || reviewChapters.isEmpty())
+                ? scoreContent(fullContent)
+                : scoreWorkContent(fullContent, reviewContent, reviewChapters, previousAiResult);
         @SuppressWarnings("unchecked")
         List<AiReviewRule> rules = (List<AiReviewRule>) judged.get("rules");
         @SuppressWarnings("unchecked")
@@ -135,6 +164,12 @@ public class AiReviewService {
             aiJson.put("keywords", keywords);
             aiJson.put("issues", issues);
             aiJson.put("prompt", prompt.length() > 500 ? prompt.substring(0, 500) : prompt);
+            if (judged.get("chapterSnapshots") != null) {
+                aiJson.put("chapterSnapshots", judged.get("chapterSnapshots"));
+                aiJson.put("reviewMode", judged.get("reviewMode"));
+                aiJson.put("reviewedChapterNos", judged.get("reviewedChapterNos"));
+                aiJson.put("aiScore", judged.get("aiScore"));
+            }
             upd.setAiResult(objectMapper.writeValueAsString(aiJson));
         } catch (Exception ignored) {
             upd.setAiResult("{\"score\":" + score + ",\"level\":\"" + riskLevel + "\"}");
@@ -150,11 +185,9 @@ public class AiReviewService {
         //    无规则拦截时按 AI 风险等级兜底：high -> rejected（自动驳回），否则 -> pending（进人工复审）。
         String nextStatus;
         if ("ai_reviewing".equals(record.getStatus())) {
-            String ruleAction = decideAction(score, content, rules);
-            // AI 打分 >=90：直接通过审核，不再人工复审；auto_reject 规则命中仍优先驳回（安全兜底）
-            if (score >= 90 && !"auto_reject".equals(ruleAction)) {
-                nextStatus = "approved";
-            } else if ("auto_reject".equals(ruleAction)) {
+            String ruleAction = decideAction(score, fullContent, rules);
+            // AI 只做初筛：不再按高分直通审核通过，一律进入人工复审（auto_reject 规则命中除外）
+            if ("auto_reject".equals(ruleAction)) {
                 nextStatus = "rejected";
             } else if ("manual_review".equals(ruleAction)) {
                 nextStatus = "pending";
@@ -217,6 +250,27 @@ public class AiReviewService {
      */
     public Map<String, Object> scoreContent(String content) {
         Map<String, Object> out = new HashMap<>();
+        // 0) 空内容直接判高风险：避免空作品/空章节拿到 100 分并进入人工复审浪费人力
+        String rawText = content == null ? "" : content.strip();
+        if (rawText.isEmpty()) {
+            List<String> emptyHits = new ArrayList<>();
+            emptyHits.add("内容为空");
+            List<Map<String, Object>> emptyIssues = new ArrayList<>();
+            Map<String, Object> issue = new HashMap<>();
+            issue.put("reason", "待审核内容为空，无法进行内容安全审核");
+            issue.put("quote", "");
+            emptyIssues.add(issue);
+            out.put("score", 0);
+            out.put("level", "high");
+            out.put("keywords", emptyHits);
+            out.put("issues", emptyIssues);
+            out.put("wordHits", emptyHits);
+            out.put("rules", aiReviewRuleMapper.selectActiveAiReviewRules());
+            out.put("prompt", "");
+            out.put("sensitiveWords", "内容为空");
+            out.put("usingMock", false);
+            return out;
+        }
         // 1) 读取启用中的AI审核规则
         List<AiReviewRule> rules = aiReviewRuleMapper.selectActiveAiReviewRules();
         // 2) 违禁词词库确定性打分：命中词库中的词即扣分，不依赖AI自主判断
@@ -225,19 +279,9 @@ public class AiReviewService {
         int wordScore = calcWordScore(wordHits);
         // 3) 根据规则拼提示词（规则即审核标准，词库随提示词下发给AI辅助判断）
         String prompt = buildPrompt(rules);
-        // 4) 调用AI：配置了 api-key 则真调 DeepSeek（版权查重等无词库规则依赖其语义判断），否则走确定性基线
-        boolean usingMock = !StringUtils.hasText(aiApiKey);
-        Map<String, Object> aiResp;
-        if (usingMock) {
-            aiResp = mockScore(content, rules);
-        } else {
-            try {
-                aiResp = callExternalAi(prompt, content);
-            } catch (Exception e) {
-                log.warn("AI审核调用失败，回退基线: {}", e.getMessage());
-                aiResp = mockScore(content, rules);
-            }
-        }
+        // 4) 调用AI：按 1.2 万字一批分批送审，避免长作品被截断；各批取最低分并合并问题
+        Map<String, Object> aiResp = scoreBatches(splitText(content, REVIEW_BATCH_CHARS), prompt, rules);
+        boolean usingMock = Boolean.TRUE.equals(aiResp.get("usingMock"));
         int aiScore = ((Number) aiResp.get("score")).intValue();
         // 5) 最终分数：词库命中确定性扣分（wordScore）与 AI 自主打分取最严 min。
         //    词库是辅助：命中即扣分，防止AI漏判；AI 是必要判定：即使词库未命中，AI 低分仍会拉低最终分。
@@ -257,7 +301,7 @@ public class AiReviewService {
         for (String kw : wordHits) {
             Map<String, Object> issue = new HashMap<>();
             issue.put("reason", "命中违禁词词库");
-            issue.put("quote", sentenceContaining(text, kw));
+            issue.put("quote", clipQuote(sentenceContaining(text, kw), kw));
             issues.add(issue);
         }
         List<?> aiIssues = (List<?>) aiResp.get("issues");
@@ -280,6 +324,359 @@ public class AiReviewService {
         out.put("sensitiveWords", sensitiveWords);
         out.put("usingMock", usingMock);
         return out;
+    }
+
+    /**
+     * 作品审核：全书用于词库检查，本次章节分批送 AI；未改章节沿用上次快照，最终取所有章节最低分。
+     */
+    private Map<String, Object> scoreWorkContent(String fullContent, String reviewContent,
+                                                 List<Map<String, Object>> reviewChapters,
+                                                 String previousAiResult) {
+        Map<String, Object> out = new HashMap<>();
+        List<AiReviewRule> rules = aiReviewRuleMapper.selectActiveAiReviewRules();
+        String text = fullContent == null ? "" : fullContent;
+        List<String> wordHits = collectKeywordHits(rules, text);
+        int wordScore = calcWordScore(wordHits);
+        String prompt = buildPrompt(rules);
+
+        Map<Integer, Map<String, Object>> snapshots = loadPreviousSnapshots(previousAiResult);
+        Map<Integer, String> previousKeywords = loadPreviousKeywords(previousAiResult);
+        Set<Integer> reviewedNos = new HashSet<>();
+        int aiScore = 100;
+        List<String> aiKeywords = new ArrayList<>();
+        boolean usingMock = !StringUtils.hasText(aiApiKey);
+
+        List<List<Map<String, Object>>> batches = buildChapterBatches(reviewChapters);
+        for (List<Map<String, Object>> batch : batches) {
+            String batchText = buildBatchText(batch);
+            Map<String, Object> resp = scoreOneBatch(batchText, prompt, rules, usingMock);
+            int batchScore = ((Number) resp.get("score")).intValue();
+            aiScore = Math.min(aiScore, batchScore);
+            String batchLevel = batchScore >= 85 ? "low" : (batchScore >= 60 ? "medium" : "high");
+
+            List<?> batchKeywords = (List<?>) resp.get("keywords");
+            if (batchKeywords != null) {
+                for (Object k : batchKeywords) {
+                    if (k != null && !k.toString().isBlank() && !aiKeywords.contains(k.toString())) {
+                        aiKeywords.add(k.toString());
+                    }
+                }
+            }
+            List<Map<String, Object>> batchIssues = new ArrayList<>();
+            List<?> rawIssues = (List<?>) resp.get("issues");
+            if (rawIssues != null) {
+                for (Object o : rawIssues) {
+                    if (o instanceof Map) {
+                        batchIssues.add(new LinkedHashMap<>((Map<String, Object>) o));
+                    }
+                }
+            }
+            // 把问题按 quote 归到具体章节；找不到原文时归到本批第一章，避免问题丢失
+            Map<Integer, List<Map<String, Object>>> issuesByChapter = new HashMap<>();
+            for (Map<String, Object> issue : batchIssues) {
+                String quote = issue.get("quote") == null ? "" : issue.get("quote").toString();
+                Integer target = null;
+                for (Map<String, Object> ch : batch) {
+                    String body = str(ch.get("content"));
+                    if (!quote.isBlank() && body.contains(quote)) {
+                        target = toInt(ch.get("chapterNo"));
+                        break;
+                    }
+                }
+                if (target == null) {
+                    target = toInt(batch.get(0).get("chapterNo"));
+                }
+                issuesByChapter.computeIfAbsent(target, k -> new ArrayList<>()).add(issue);
+            }
+
+            for (Map<String, Object> ch : batch) {
+                int no = toInt(ch.get("chapterNo"));
+                reviewedNos.add(no);
+                Map<String, Object> snap = new LinkedHashMap<>();
+                snap.put("chapterNo", no);
+                snap.put("chapterTitle", str(ch.get("chapterTitle")));
+                snap.put("hash", str(ch.get("hash")));
+                snap.put("score", batchScore);
+                snap.put("level", batchLevel);
+                snap.put("issues", issuesByChapter.getOrDefault(no, new ArrayList<>()));
+                snapshots.merge(no, snap, (oldSnap, newSnap) -> {
+                    // 同一章在本轮被拆成多段时 hash 相同，取最低分并合并问题；
+                    // hash 不同说明是修改后的新版本，整条替换，避免旧 hash/旧问题残留。
+                    if (!String.valueOf(oldSnap.get("hash")).equals(String.valueOf(newSnap.get("hash")))) {
+                        return newSnap;
+                    }
+                    int oldScore = toInt(oldSnap.get("score"));
+                    int newScore = toInt(newSnap.get("score"));
+                    if (newScore < oldScore) {
+                        oldSnap.put("score", newScore);
+                        oldSnap.put("level", newScore >= 85 ? "low" : (newScore >= 60 ? "medium" : "high"));
+                    }
+                    List<Map<String, Object>> mergedIssues = new ArrayList<>();
+                    Object oi = oldSnap.get("issues");
+                    if (oi instanceof List) {
+                        mergedIssues.addAll((List<Map<String, Object>>) oi);
+                    }
+                    Object ni = newSnap.get("issues");
+                    if (ni instanceof List) {
+                        mergedIssues.addAll((List<Map<String, Object>>) ni);
+                    }
+                    oldSnap.put("issues", mergedIssues);
+                    return oldSnap;
+                });
+            }
+        }
+
+        // 未改动章节沿用上次快照；最终分取全部章节最低分
+        int minChapterScore = 100;
+        for (Map<String, Object> snap : snapshots.values()) {
+            minChapterScore = Math.min(minChapterScore, toInt(snap.get("score")));
+        }
+        int finalAiScore = Math.min(aiScore, minChapterScore);
+        int score = Math.min(wordScore, finalAiScore);
+        String riskLevel = score >= 85 ? "low" : (score >= 60 ? "medium" : "high");
+
+        List<String> keywords = new ArrayList<>(wordHits);
+        for (String k : aiKeywords) {
+            if (!keywords.contains(k)) {
+                keywords.add(k);
+            }
+        }
+        for (String k : previousKeywords.values()) {
+            if (!keywords.contains(k)) {
+                keywords.add(k);
+            }
+        }
+
+        List<Map<String, Object>> issues = new ArrayList<>();
+        for (Map<String, Object> snap : snapshots.values()) {
+            Object oi = snap.get("issues");
+            if (oi instanceof List) {
+                for (Object o : (List<?>) oi) {
+                    if (o instanceof Map) {
+                        Map<String, Object> issue = new LinkedHashMap<>((Map<String, Object>) o);
+                        issue.put("chapterNo", snap.get("chapterNo"));
+                        issues.add(issue);
+                    }
+                }
+            }
+        }
+        // 词库命中的确定性问题也带上章节定位
+        for (String kw : wordHits) {
+            Map<String, Object> issue = new HashMap<>();
+            issue.put("reason", "命中违禁词词库");
+            issue.put("quote", clipQuote(sentenceContaining(text, kw), kw));
+            issue.put("chapterNo", locateChapterNo(text, kw));
+            issues.add(issue);
+        }
+
+        List<Integer> reviewedList = new ArrayList<>(reviewedNos);
+        reviewedList.sort(Integer::compareTo);
+        out.put("score", score);
+        out.put("aiScore", finalAiScore);
+        out.put("level", riskLevel);
+        out.put("keywords", keywords);
+        out.put("issues", issues);
+        out.put("wordHits", wordHits);
+        out.put("rules", rules);
+        out.put("prompt", prompt);
+        out.put("sensitiveWords", String.join(",", keywords));
+        out.put("usingMock", usingMock);
+        out.put("chapterSnapshots", new ArrayList<>(snapshots.values()));
+        out.put("reviewedChapterNos", reviewedList);
+        out.put("reviewMode", previousAiResult == null || previousAiResult.isBlank() ? "full" : "incremental");
+        return out;
+    }
+
+    private Map<String, Object> scoreOneBatch(String batchText, String prompt,
+                                              List<AiReviewRule> rules, boolean usingMock) {
+        if (usingMock) {
+            return mockScore(batchText, rules);
+        }
+        try {
+            return callExternalAi(prompt, batchText);
+        } catch (Exception e) {
+            log.warn("AI审核单批调用失败，回退基线: {}", e.getMessage());
+            return mockScore(batchText, rules);
+        }
+    }
+
+    /** 多批打分：最低分 + 合并关键词/问题，避免长文本被截断。 */
+    private Map<String, Object> scoreBatches(List<String> batches, String prompt, List<AiReviewRule> rules) {
+        int minScore = 100;
+        List<String> keywords = new ArrayList<>();
+        List<Map<String, Object>> issues = new ArrayList<>();
+        boolean usingMock = !StringUtils.hasText(aiApiKey);
+        for (String batch : batches) {
+            Map<String, Object> resp = scoreOneBatch(batch, prompt, rules, usingMock);
+            minScore = Math.min(minScore, ((Number) resp.get("score")).intValue());
+            List<?> ks = (List<?>) resp.get("keywords");
+            if (ks != null) {
+                for (Object k : ks) {
+                    if (k != null && !k.toString().isBlank() && !keywords.contains(k.toString())) {
+                        keywords.add(k.toString());
+                    }
+                }
+            }
+            List<?> is = (List<?>) resp.get("issues");
+            if (is != null) {
+                for (Object o : is) {
+                    if (o instanceof Map) {
+                        issues.add((Map<String, Object>) o);
+                    }
+                }
+            }
+        }
+        Map<String, Object> out = new HashMap<>();
+        out.put("score", minScore);
+        out.put("keywords", keywords);
+        out.put("issues", issues);
+        out.put("usingMock", usingMock);
+        return out;
+    }
+
+    /** 按字符上限切批，优先在换行处断开。 */
+    private List<String> splitText(String text, int maxChars) {
+        List<String> out = new ArrayList<>();
+        if (text == null || text.isEmpty()) {
+            return out;
+        }
+        int start = 0;
+        while (start < text.length()) {
+            int end = Math.min(text.length(), start + maxChars);
+            if (end < text.length()) {
+                int nl = text.lastIndexOf('\n', end);
+                if (nl > start + maxChars / 2) {
+                    end = nl + 1;
+                }
+            }
+            out.add(text.substring(start, end));
+            start = end;
+        }
+        return out;
+    }
+
+    /** 章节按批分组；单章超长时拆成多段，仍归属同一 chapterNo。 */
+    private List<List<Map<String, Object>>> buildChapterBatches(List<Map<String, Object>> chapters) {
+        List<List<Map<String, Object>>> batches = new ArrayList<>();
+        List<Map<String, Object>> current = new ArrayList<>();
+        int currentLen = 0;
+        if (chapters == null) {
+            return batches;
+        }
+        for (Map<String, Object> ch : chapters) {
+            String content = str(ch.get("content"));
+            List<String> parts = splitText(content, REVIEW_BATCH_CHARS);
+            if (parts.isEmpty()) {
+                parts = new ArrayList<>();
+                parts.add("");
+            }
+            for (String part : parts) {
+                Map<String, Object> seg = new LinkedHashMap<>(ch);
+                seg.put("content", part);
+                int len = part.length() + 200;
+                if (currentLen + len > REVIEW_BATCH_CHARS && !current.isEmpty()) {
+                    batches.add(current);
+                    current = new ArrayList<>();
+                    currentLen = 0;
+                }
+                current.add(seg);
+                currentLen += len;
+            }
+        }
+        if (!current.isEmpty()) {
+            batches.add(current);
+        }
+        return batches;
+    }
+
+    private String buildBatchText(List<Map<String, Object>> batch) {
+        StringBuilder sb = new StringBuilder();
+        for (Map<String, Object> ch : batch) {
+            sb.append("\n【第").append(toInt(ch.get("chapterNo"))).append("章 ")
+              .append(str(ch.get("chapterTitle"))).append("】\n")
+              .append(str(ch.get("content")));
+        }
+        return sb.toString();
+    }
+
+    private Map<Integer, Map<String, Object>> loadPreviousSnapshots(String previousAiResult) {
+        Map<Integer, Map<String, Object>> out = new TreeMap<>();
+        if (previousAiResult == null || previousAiResult.isBlank()) {
+            return out;
+        }
+        try {
+            com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(previousAiResult);
+            com.fasterxml.jackson.databind.JsonNode arr = root.path("chapterSnapshots");
+            if (arr.isArray()) {
+                for (com.fasterxml.jackson.databind.JsonNode node : arr) {
+                    int no = node.path("chapterNo").asInt(0);
+                    if (no <= 0) {
+                        continue;
+                    }
+                    Map<String, Object> snap = objectMapper.convertValue(node, Map.class);
+                    out.put(no, snap);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("解析上次章节快照失败，按全量处理: {}", e.getMessage());
+        }
+        return out;
+    }
+
+    private Map<Integer, String> loadPreviousKeywords(String previousAiResult) {
+        Map<Integer, String> out = new HashMap<>();
+        if (previousAiResult == null || previousAiResult.isBlank()) {
+            return out;
+        }
+        try {
+            com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(previousAiResult);
+            com.fasterxml.jackson.databind.JsonNode arr = root.path("keywords");
+            if (arr.isArray()) {
+                for (com.fasterxml.jackson.databind.JsonNode k : arr) {
+                    out.put(arr.size() + out.size(), k.asText());
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private int locateChapterNo(String fullContent, String word) {
+        if (fullContent == null || word == null) {
+            return 0;
+        }
+        int idx = fullContent.indexOf(word);
+        if (idx < 0) {
+            return 0;
+        }
+        int last = fullContent.lastIndexOf("【第", idx);
+        if (last < 0) {
+            return 0;
+        }
+        int end = fullContent.indexOf('章', last);
+        if (end < 0) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(fullContent.substring(last + 2, end).trim());
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private int toInt(Object v) {
+        if (v instanceof Number) {
+            return ((Number) v).intValue();
+        }
+        try {
+            return Integer.parseInt(String.valueOf(v));
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private String str(Object v) {
+        return v == null ? "" : v.toString();
     }
 
     /**
@@ -496,6 +893,22 @@ public class AiReviewService {
     }
 
     /**
+     * 违禁词引用句截断到关键词附近，避免长段落整段塞进驳回原因；截取结果仍是原文子串。
+     */
+    private String clipQuote(String quote, String word) {
+        if (quote == null || quote.length() <= 140) {
+            return quote == null ? "" : quote;
+        }
+        int idx = word == null ? -1 : quote.indexOf(word);
+        if (idx < 0) {
+            return quote.substring(0, 140);
+        }
+        int start = Math.max(0, idx - 50);
+        int end = Math.min(quote.length(), idx + word.length() + 80);
+        return quote.substring(start, end);
+    }
+
+    /**
      * 真调 DeepSeek Chat Completions 做内容安全打分。
      * 要求模型严格输出 JSON：{"score":0-100,"level":"low|medium|high","keywords":["违规词"]}
      * 解析失败抛异常，由调用方回退 Mock。
@@ -514,7 +927,7 @@ public class AiReviewService {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("model", aiModel);
         body.put("messages", messages);
-        body.put("max_tokens", 2048);
+        body.put("max_tokens", 4096);
         body.put("temperature", 0.1);
 
         HttpHeaders headers = new HttpHeaders();
