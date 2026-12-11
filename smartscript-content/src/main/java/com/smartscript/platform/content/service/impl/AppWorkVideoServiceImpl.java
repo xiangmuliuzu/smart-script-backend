@@ -7,6 +7,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -188,14 +189,15 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         // 用户自定义提示词与选用的人物资产随视频保存，提交生成时拼进 prompt。
         String customPrompt = form.getPrompt() == null ? "" : form.getPrompt().trim();
         String castLine = characterLine(storyboard.getWorkId(), form.getCharacterIds());
-        SysWorkVideoVersion version = writeVersion(video, ownerId, storyboard, null, "按分镜生成", chosenModel, customPrompt, castLine);
+        String itemsLine = itemLine(form.getItemNames());
+        SysWorkVideoVersion version = writeVersion(video, ownerId, storyboard, null, "按分镜生成", chosenModel, customPrompt, castLine, itemsLine);
         SysWorkVideo patch = new SysWorkVideo();
         patch.setVideoId(video.getVideoId());
         patch.setCurrentVersionId(version.getVersionId());
         videoMapper.updateVideo(patch);
         video.setCurrentVersionId(version.getVersionId());
 
-        submitGeneration(video, buildPrompt(storyboard, customPrompt, castLine), chosenModel);
+        submitGeneration(video, buildPrompt(storyboard, customPrompt, castLine, itemsLine), chosenModel);
         return buildDetail(video);
     }
 
@@ -230,7 +232,7 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         video.setIsDeleted(0);
         videoMapper.insertVideo(video);
 
-        SysWorkVideoVersion version = writeVersion(video, ownerId, null, "prompt", "按提示词创作", chosenModel, customPrompt, null);
+        SysWorkVideoVersion version = writeVersion(video, ownerId, null, "prompt", "按提示词创作", chosenModel, customPrompt, null, null);
         SysWorkVideo patch = new SysWorkVideo();
         patch.setVideoId(video.getVideoId());
         patch.setCurrentVersionId(version.getVersionId());
@@ -322,7 +324,7 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
             throw new IllegalStateException("视频上传失败，请稍后重试", e);
         }
 
-        SysWorkVideoVersion version = writeVersion(video, ownerId, storyboard, "upload", "本地上传", null, null, null);
+        SysWorkVideoVersion version = writeVersion(video, ownerId, storyboard, "upload", "本地上传", null, null, null, null);
         SysWorkVideo patch = new SysWorkVideo();
         patch.setVideoId(video.getVideoId());
         patch.setVideoUrl(videoUrl);
@@ -431,7 +433,7 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         // 同步沿用视觉模型目录的默认视频模型。
         VisualModel chosenModel = visualModelService.resolveVideoModel(null);
         video.setDurationSeconds(resolveDurationSeconds(chosenModel, storyboard.getContent()));
-        SysWorkVideoVersion version = writeVersion(video, ownerId, storyboard, null, "分镜同步", chosenModel, null, null);
+        SysWorkVideoVersion version = writeVersion(video, ownerId, storyboard, null, "分镜同步", chosenModel, null, null, null);
         SysWorkVideo patch = new SysWorkVideo();
         patch.setVideoId(videoId);
         patch.setDurationSeconds(video.getDurationSeconds());
@@ -446,7 +448,7 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         video.setVideoUrl("");
         video.setGenerationStatus("submitting");
 
-        submitGeneration(video, buildPrompt(storyboard, null, null), chosenModel);
+        submitGeneration(video, buildPrompt(storyboard, null, null, null), chosenModel);
         return getVideoDetail(ownerId, videoId);
     }
 
@@ -579,7 +581,7 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
      * 生成提示词：用户自定义内容优先，其次是选用人物与分镜原文。
      * 分镜原文始终附在最后，保证视频与这一镜的画面一致。
      */
-    private String buildPrompt(SysWorkStoryboard storyboard, String customPrompt, String castLine)
+    private String buildPrompt(SysWorkStoryboard storyboard, String customPrompt, String castLine, String itemsLine)
     {
         String content = storyboard.getContent() == null ? "" : storyboard.getContent();
         String text = content.replaceAll("<[^>]+>", " ").replaceAll("\s+", " ").trim();
@@ -599,6 +601,10 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         if (castLine != null && !castLine.isBlank())
         {
             sb.append(castLine);
+        }
+        if (itemsLine != null && !itemsLine.isBlank())
+        {
+            sb.append(itemsLine);
         }
         sb.append("分镜内容：").append(text);
         return truncate(sb.toString(), MAX_PROMPT_CHARS + 400);
@@ -632,6 +638,35 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
                     ? name : name + "（" + character.getRoleType() + "）");
         }
         return names.isEmpty() ? "" : "出镜人物：" + String.join("、", names) + "。";
+    }
+
+
+    /** 选取道具资产：物品无独立 ID，按名称清洗去重后拼成「出境道具：A、B」一行；无选择返回空串。 */
+    private String itemLine(List<String> itemNames)
+    {
+        if (itemNames == null || itemNames.isEmpty())
+        {
+            return "";
+        }
+        Set<String> names = new LinkedHashSet<>();
+        for (String raw : itemNames)
+        {
+            if (raw == null)
+            {
+                continue;
+            }
+            String name = raw.trim();
+            if (name.isEmpty())
+            {
+                continue;
+            }
+            names.add(name.length() > 50 ? name.substring(0, 50) : name);
+            if (names.size() >= 20)
+            {
+                break;
+            }
+        }
+        return names.isEmpty() ? "" : "出境道具：" + String.join("、", names) + "。";
     }
 
 
@@ -687,7 +722,7 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
      * 记录版本清单。storyboard 为空时由 origin 标明来源（upload 本地上传 / prompt 提示词创作）。
      */
     private SysWorkVideoVersion writeVersion(SysWorkVideo video, Long creatorId, SysWorkStoryboard storyboard,
-            String origin, String note, VisualModel model, String customPrompt, String castLine)
+            String origin, String note, VisualModel model, String customPrompt, String castLine, String itemsLine)
     {
         Map<String, Object> manifest = new LinkedHashMap<>();
         if (storyboard != null)
@@ -725,6 +760,10 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         if (castLine != null && !castLine.isBlank())
         {
             manifest.put("cast", castLine);
+        }
+        if (itemsLine != null && !itemsLine.isBlank())
+        {
+            manifest.put("props", itemsLine);
         }
         if (model != null)
         {

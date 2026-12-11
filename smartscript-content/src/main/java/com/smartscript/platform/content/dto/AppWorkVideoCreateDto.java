@@ -18,6 +18,9 @@ public class AppWorkVideoCreateDto
     /** 选用的人物资产（可选；取角色库里的 characterId，用于锁定出镜人物）。 */
     private List<Long> characterIds;
 
+    /** 选用道具资产（可选；物品无独立 ID，按作品资产里的名称传入，用于锁定出境道具）。 */
+    private List<String> itemNames;
+
     public String getPrompt()
     {
         return prompt;
@@ -36,6 +39,16 @@ public class AppWorkVideoCreateDto
     public void setCharacterIds(List<Long> characterIds)
     {
         this.characterIds = characterIds;
+    }
+
+    public List<String> getItemNames()
+    {
+        return itemNames;
+    }
+
+    public void setItemNames(List<String> itemNames)
+    {
+        this.itemNames = itemNames;
     }
 
     public String getModel()
