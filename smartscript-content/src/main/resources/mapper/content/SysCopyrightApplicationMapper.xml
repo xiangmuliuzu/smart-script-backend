@@ -33,6 +33,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="idDocNo"    column="id_doc_no"    />
         <result property="centerName"    column="center_name"    />
         <result property="workName"    column="work_name"    />
+        <result property="userName"    column="user_name"    />
         <result property="remark"    column="remark"    />
         <result property="createTime"    column="create_time"    />
         <result property="updateTime"    column="update_time"    />
@@ -45,10 +46,12 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                a.supplement_deadline, a.supplement_notice, a.rights_holder_name, a.id_doc_type, a.id_doc_no,
                a.remark, a.create_time, a.update_time,
                c.center_name,
-               w.title as work_name
+               w.title as work_name,
+               coalesce(nullif(trim(u.nick_name), ''), nullif(trim(u.user_name), '')) as user_name
         from sys_copyright_application a
         left join sys_copyright_center_config c on a.config_id = c.config_id
         left join sys_work w on a.work_id = w.work_id
+        left join sys_user u on a.user_id = u.user_id
     </sql>
 
     <select id="selectCopyrightApplicationList" parameterType="SysCopyrightApplication" resultMap="SysCopyrightApplicationResult">

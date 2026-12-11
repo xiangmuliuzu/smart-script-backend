@@ -341,6 +341,7 @@ public class AppCopyrightServiceImpl implements IAppCopyrightService
         dto.setApplyNo(order.getPayNo());
         dto.setWorkId(order.getWorkId());
         dto.setWorkName(order.getWorkName());
+        dto.setWorkType(order.getWorkType());
         dto.setCopyrightCenter(order.getCopyrightCenter());
         dto.setCenterName(order.getCenterName());
         dto.setStatus(CopyrightStatusUtil.STATUS_UNPAID);
@@ -355,7 +356,6 @@ public class AppCopyrightServiceImpl implements IAppCopyrightService
             SysWork work = workService.selectWorkById(order.getWorkId());
             if (work != null)
             {
-                dto.setWorkType(work.getWorkType());
                 dto.setWorkSummary(work.getSummary());
                 dto.setWorkCoverUrl(work.getCover());
             }
@@ -370,6 +370,16 @@ public class AppCopyrightServiceImpl implements IAppCopyrightService
     {
         AppCopyrightApplicationDto dto = new AppCopyrightApplicationDto();
         BeanUtils.copyProperties(application, dto);
+
+        if (application.getPayOrderId() != null && application.getUserId() != null)
+        {
+            AppCopyrightPayOrderDto order = copyrightPayOrderService.getPayOrder(
+                    application.getPayOrderId(), application.getUserId());
+            if (order != null)
+            {
+                dto.setWorkType(order.getWorkType());
+            }
+        }
         
         // 补充版权中心名称
         if (StringUtils.isNotBlank(application.getCopyrightCenter()))
@@ -387,7 +397,6 @@ public class AppCopyrightServiceImpl implements IAppCopyrightService
             SysWork work = workService.selectWorkById(application.getWorkId());
             if (work != null)
             {
-                dto.setWorkType(work.getWorkType());
                 // 注：SysWork中字段名为summary、cover等，非category、intro等
                 dto.setWorkSummary(work.getSummary());
                 dto.setWorkCoverUrl(work.getCover());

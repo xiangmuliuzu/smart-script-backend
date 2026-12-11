@@ -564,6 +564,21 @@ public class CopyrightPayOrderServiceImpl implements ICopyrightPayOrderService
         AppCopyrightPayOrderDto dto = new AppCopyrightPayOrderDto();
         dto.setPayOrderId(((Number) row.get("pay_order_id")).longValue());
         dto.setPayNo((String) row.get("pay_no"));
+        if (row.get("payload_json") instanceof String)
+        {
+            try
+            {
+                Map<String, Object> payload = parsePayload((String) row.get("payload_json"));
+                if (payload != null)
+                {
+                    dto.setWorkType(asText(payload.get("workType")));
+                }
+            }
+            catch (IllegalStateException ignored)
+            {
+                // 旧支付单快照不可解析时仍允许查看申请列表。
+            }
+        }
         dto.setWorkId(((Number) row.get("work_id")).longValue());
         dto.setConfigId(((Number) row.get("config_id")).longValue());
         dto.setCopyrightCenter((String) row.get("copyright_center"));

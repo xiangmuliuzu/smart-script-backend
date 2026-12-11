@@ -11,6 +11,7 @@ public class AppCopyrightPayOrderDto
     private String payNo;
     private Long workId;
     private String workName;
+    private String workType;
     private Long configId;
     private String copyrightCenter;
     private String centerName;
@@ -61,6 +62,16 @@ public class AppCopyrightPayOrderDto
     public void setWorkName(String workName)
     {
         this.workName = workName;
+    }
+
+    public String getWorkType()
+    {
+        return workType;
+    }
+
+    public void setWorkType(String workType)
+    {
+        this.workType = workType;
     }
 
     public Long getConfigId()
