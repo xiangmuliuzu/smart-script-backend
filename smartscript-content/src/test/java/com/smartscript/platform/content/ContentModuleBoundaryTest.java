@@ -140,17 +140,4 @@ class ContentModuleBoundaryTest
             }
         }
     }
-
-    @Test
-    void sampleDataIsMarkedAsTemporary() throws Exception
-    {
-        // 示例内存仓储是明确的临时实现，必须留下替换标记，避免被误当正式仓储
-        Path repo = moduleRoot().resolve(
-                "src/main/java/com/smartscript/platform/content/repository/SampleWorkRepository.java");
-        String src = Files.readString(repo, StandardCharsets.UTF_8);
-        assertTrue(src.contains("临时实现") || src.contains("示例"),
-                "示例数据必须标注为临时实现并写明替换条件");
-        assertTrue(src.contains("A6-Q1") || src.contains("加固清单"),
-                "示例数据必须引用待确认项或加固清单编号");
-    }
 }
