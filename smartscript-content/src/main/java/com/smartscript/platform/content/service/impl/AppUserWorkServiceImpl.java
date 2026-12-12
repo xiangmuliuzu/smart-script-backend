@@ -767,16 +767,6 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
             throw new IllegalStateException("作品正在审核中，请勿重复提交");
         }
 
-        // 云端模型：先落审核记录，状态置为 ai_reviewing，异步触发 AI 初审
-        SysWorkReviewRecord record = new SysWorkReviewRecord();
-        record.setReviewNo(generateReviewNo());
-        record.setTargetType("work");
-        record.setTargetId(workId);
-        record.setSubmitterId(userId);
-        record.setReviewResult("ai_reviewing");
-        record.setStatus("ai_reviewing");
-        reviewRecordMapper.insertRecord(record);
-
         // 提交前校验正文：空作品/空章节不生成审核单，避免 AI 对空内容给出 100 分
         List<SysWorkChapter> reviewChapters = chapterMapper.selectChapterListWithContentByWorkId(workId);
         int totalChars = 0;
@@ -843,6 +833,16 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
         }
         // 风控：提交前整体敏感词检查（全书，含未改动章节）
         riskCheckService.checkContentOrThrow(userId, fullContent);
+        // 云端模型：先落审核记录，状态置为 ai_reviewing，异步触发 AI 初审
+        SysWorkReviewRecord record = new SysWorkReviewRecord();
+        record.setReviewNo(generateReviewNo());
+        record.setTargetType("work");
+        record.setTargetId(workId);
+        record.setSubmitterId(userId);
+        record.setReviewResult("ai_reviewing");
+        record.setStatus("ai_reviewing");
+        reviewRecordMapper.insertRecord(record);
+
         final Long reviewId = record.getReviewId();
         log.info("作品提交审核，reviewId={}, workId={}，模式={}，本次送审章节={}/{}",
                 reviewId, workId, incremental ? "增量" : "全量", changedChapters.size(), reviewChapters.size());

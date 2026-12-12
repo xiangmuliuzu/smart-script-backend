@@ -299,8 +299,8 @@ class AiReviewServiceTest {
     }
 
     @Test
-    void score_低风险高分_直接通过审核_不再人工复审() {
-        // AI打分 >=90：直接 approved（不再进人工复审 pending），但不能自动上架
+    void score_低风险高分_仍须人工复审_不自动通过章节() {
+        // AI 只做初筛，高分作品仍须人工复审。
         ReviewRecord record = new ReviewRecord();
         record.setReviewId(30L);
         record.setStatus("ai_reviewing");
@@ -314,11 +314,11 @@ class AiReviewServiceTest {
         when(aiReviewRuleMapper.selectActiveAiReviewRules()).thenReturn(Collections.emptyList());
 
         Map<String, Object> r = aiReviewService.score(30L, "这是一篇优秀的悬疑小说，情节紧凑");
-        verify(reviewWorkContentMapper).applyChapterReviewResult(301L, 30L, "0");
-        assertEquals("approved", r.get("nextStatus"));
+        org.mockito.Mockito.verifyNoInteractions(reviewWorkContentMapper);
+        assertEquals("pending", r.get("nextStatus"));
         org.mockito.ArgumentCaptor<ReviewRecord> captor = org.mockito.ArgumentCaptor.forClass(ReviewRecord.class);
         verify(reviewRecordMapper).updateReviewRecord(captor.capture());
-        assertEquals("approved", captor.getValue().getStatus());
+        assertEquals("pending", captor.getValue().getStatus());
     }
 
     @Test
@@ -376,8 +376,8 @@ class AiReviewServiceTest {
     }
 
     @Test
-    void score_规则处理方式人工复审_未命中_高分直通approved() {
-        // 未命中规则且 AI 高分（100>=90）：直接通过审核，不再进人工复审
+    void score_规则处理方式人工复审_未命中_仍待复审() {
+        // 未命中规则且 AI 高分仍需人工复审。
         contentRule.setAction("manual_review");
         ReviewRecord record = new ReviewRecord();
         record.setReviewId(41L);
@@ -386,7 +386,7 @@ class AiReviewServiceTest {
         when(aiReviewRuleMapper.selectActiveAiReviewRules()).thenReturn(Collections.singletonList(contentRule));
 
         Map<String, Object> r = aiReviewService.score(41L, "这是一篇优秀的悬疑小说，情节紧凑");
-        assertEquals("approved", r.get("nextStatus"));
+        assertEquals("pending", r.get("nextStatus"));
     }
 
     @Test
@@ -407,8 +407,8 @@ class AiReviewServiceTest {
     }
 
     @Test
-    void score_规则处理方式自动通过_高分直通approved() {
-        // auto_pass 命中=放行（不拦截）；AI 高分100>=90 -> 直接通过审核
+    void score_规则处理方式自动通过_高分仍待复审() {
+        // auto_pass 仅表示规则不拦截，不能跳过人工复审。
         contentRule.setAction("auto_pass");
         ReviewRecord record = new ReviewRecord();
         record.setReviewId(43L);
@@ -417,7 +417,7 @@ class AiReviewServiceTest {
         when(aiReviewRuleMapper.selectActiveAiReviewRules()).thenReturn(Collections.singletonList(contentRule));
 
         Map<String, Object> r = aiReviewService.score(43L, "他拿起刀，用暴力解决了一切");
-        assertEquals("approved", r.get("nextStatus"));
+        assertEquals("pending", r.get("nextStatus"));
     }
 
     @Test

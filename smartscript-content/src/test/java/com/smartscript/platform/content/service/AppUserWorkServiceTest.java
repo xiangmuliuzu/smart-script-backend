@@ -533,6 +533,24 @@ class AppUserWorkServiceTest
         verify(chapterMapper, never()).deleteChapterById(anyLong());
     }
 
+    private void mockReviewChapter(int length)
+    {
+        SysWorkChapter chapter = new SysWorkChapter();
+        chapter.setChapterNo(1);
+        chapter.setContent("<p> " + "字".repeat(length) + " </p>");
+        when(chapterMapper.selectChapterListWithContentByWorkId(WORK_ID)).thenReturn(List.of(chapter));
+    }
+
+    @Test
+    @DisplayName("提交审核：去掉标签和空格后只有 99 字时不写入审核记录")
+    void submitReviewRejectsShortContentBeforeInsert()
+    {
+        when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
+        mockReviewChapter(99);
+        assertThrows(IllegalArgumentException.class, () -> service.submitReview(OWNER, WORK_ID));
+        verify(reviewRecordMapper, never()).insertRecord(any());
+    }
+
     @Test
     @DisplayName("提交审核：写入 ai_reviewing 审核记录，触发异步AI初审")
     void submitReviewWritesRecordOnly()
@@ -541,8 +559,8 @@ class AppUserWorkServiceTest
         when(reviewRecordMapper.countPendingByWorkId(WORK_ID)).thenReturn(0);
         when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
         when(reviewRecordMapper.countTodayByPrefix(anyString())).thenReturn(2);
-        when(chapterMapper.selectChapterListWithContentByWorkId(WORK_ID)).thenReturn(List.of());
 
+        mockReviewChapter(100);
         service.submitReview(OWNER, WORK_ID);
 
         org.mockito.ArgumentCaptor<SysWorkReviewRecord> captor =
@@ -560,6 +578,7 @@ class AppUserWorkServiceTest
         when(reviewRecordMapper.countPendingByWorkId(WORK_ID)).thenReturn(0);
         when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("revision")));
 
+        mockReviewChapter(100);
         service.submitReview(OWNER, WORK_ID);
 
         verify(reviewRecordMapper).insertRecord(any(SysWorkReviewRecord.class));
@@ -573,6 +592,7 @@ class AppUserWorkServiceTest
         when(reviewRecordMapper.countPendingByWorkId(WORK_ID)).thenReturn(0);
         when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("rejected")));
 
+        mockReviewChapter(100);
         service.submitReview(OWNER, WORK_ID);
 
         verify(reviewRecordMapper).insertRecord(any(SysWorkReviewRecord.class));
@@ -594,6 +614,7 @@ class AppUserWorkServiceTest
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
         when(reviewRecordMapper.countPendingByWorkId(WORK_ID)).thenReturn(0);
+        mockReviewChapter(100);
         service.submitReview(OWNER, WORK_ID);
         verify(reviewRecordMapper).insertRecord(argThat(record -> "ai_reviewing".equals(record.getStatus())));
     }
