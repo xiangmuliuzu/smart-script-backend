@@ -82,7 +82,4 @@ public interface AdminNotificationMapper
      */
     List<Long> selectPushDisabledUserIds(@Param("userIds") List<Long> userIds,
                                          @Param("type") String type);
-
-    /** 收件人数，用于人数上限与批处理阈值判定。 */
-    int countReceivers(@Param("notificationId") Long notificationId);
 }

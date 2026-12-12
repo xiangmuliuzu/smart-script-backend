@@ -19,11 +19,6 @@ public interface AiQuotaRecordMapper {
     List<AiQuotaRecord> selectAiQuotaRecordList(AiQuotaRecord aiQuotaRecord);
 
     /**
-     * 查询AI配额记录详情
-     */
-    AiQuotaRecord selectAiQuotaRecordById(@Param("recordId") Long recordId);
-
-    /**
      * 新增AI配额记录
      */
     int insertAiQuotaRecord(AiQuotaRecord aiQuotaRecord);

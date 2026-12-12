@@ -13,14 +13,6 @@ import com.smartscript.platform.content.domain.SysBanner;
 public interface SysBannerMapper
 {
     /**
-     * 查询Banner列表
-     *
-     * @param query 查询条件（title 模糊、position/status 精确）
-     * @return Banner集合
-     */
-    public List<SysBanner> selectBannerList(SysBanner query);
-
-    /**
      * App 首页 Banner 轮播列表（只读）
      *
      * 固定条件：status = 'on'，且在展示时间窗内（start_time 为空或已到，end_time 为空或未过）。

@@ -37,13 +37,6 @@ public interface AiPromptMapper
     AiPrompt selectPromptByKey(String promptKey);
 
     /**
-     * 统计行数（首次启动自动 seed 用）
-     *
-     * @return 行数
-     */
-    int countPrompts();
-
-    /**
      * 新增提示词
      *
      * @param prompt 提示词

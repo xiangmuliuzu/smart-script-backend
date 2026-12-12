@@ -17,8 +17,4 @@
           AND agreement_type = #{agreementType}
           AND agreement_version = #{agreementVersion}
     </select>
-
-    <select id="countByUser" resultType="int">
-        SELECT COUNT(*) FROM app_user_consent WHERE user_id = #{userId}
-    </select>
 </mapper>

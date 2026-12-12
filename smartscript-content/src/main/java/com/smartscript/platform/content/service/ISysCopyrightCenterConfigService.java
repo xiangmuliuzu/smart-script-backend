@@ -60,13 +60,6 @@ public interface ISysCopyrightCenterConfigService
     public int deleteCopyrightCenterConfigByConfigId(Long configId);
 
     /**
-     * 获取启用中的配置
-     * 
-     * @return 版权中心配置
-     */
-    public SysCopyrightCenterConfig getActiveConfig();
-
-    /**
      * 获取所有启用的版权中心配置列表
      * 
      * @return 版权中心配置列表

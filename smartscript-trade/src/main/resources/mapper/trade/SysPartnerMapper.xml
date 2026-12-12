@@ -87,11 +87,4 @@
         where partner_id = #{partnerId}
     </update>
 
-    <delete id="deletePartnerByIds" parameterType="String">
-        delete from sys_partner where partner_id in
-        <foreach item="partnerId" collection="array" open="(" separator="," close=")">
-            #{partnerId}
-        </foreach>
-    </delete>
-
 </mapper>

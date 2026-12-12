@@ -8,7 +8,6 @@ import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import com.smartscript.platform.user.domain.AppUserRecord;
-import com.smartscript.platform.user.dto.UserProfileDto;
 import com.smartscript.platform.user.mapper.AppUserCenterMapper;
 import com.smartscript.platform.user.mapper.AppUserMapper;
 

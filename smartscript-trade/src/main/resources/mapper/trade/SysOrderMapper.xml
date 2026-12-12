@@ -200,18 +200,4 @@
         )
     </insert>
 
-    <update id="updateOrder" parameterType="com.smartscript.platform.trade.domain.SysOrder">
-        update sys_order
-        <set>
-            <if test="status != null">status = #{status},</if>
-            <if test="payTime != null">pay_time = #{payTime},</if>
-            <if test="completeTime != null">complete_time = #{completeTime},</if>
-            <if test="contractId != null">contract_id = #{contractId},</if>
-            <if test="escrowId != null">escrow_id = #{escrowId},</if>
-            <if test="updateBy != null">update_by = #{updateBy},</if>
-            <if test="updateTime != null">update_time = #{updateTime},</if>
-        </set>
-        where order_id = #{orderId}
-    </update>
-
 </mapper>

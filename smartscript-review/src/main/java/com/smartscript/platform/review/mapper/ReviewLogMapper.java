@@ -13,6 +13,4 @@ public interface ReviewLogMapper {
     public int insertReviewLog(ReviewLog reviewLog);
 
     public List<ReviewLog> selectReviewLogList(ReviewLog reviewLog);
-
-    public ReviewLog selectReviewLogById(Long logId);
 }

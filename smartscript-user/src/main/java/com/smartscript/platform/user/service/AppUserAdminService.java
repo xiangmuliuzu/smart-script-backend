@@ -12,7 +12,6 @@ import org.springframework.transaction.annotation.Transactional;
 import com.smartscript.platform.user.constant.AppAdminConstants;
 import com.smartscript.platform.user.constant.AppAdminErrorCodes;
 import com.smartscript.platform.user.domain.admin.AppUserDetail;
-import com.smartscript.platform.user.domain.admin.AppUserRealNameRow;
 import com.smartscript.platform.user.domain.admin.AppUserRoleRow;
 import com.smartscript.platform.user.domain.admin.AppUserSummary;
 import com.smartscript.platform.user.domain.admin.GrantableRole;
@@ -260,24 +259,5 @@ public class AppUserAdminService
             safe.put("isAsc", "asc".equalsIgnoreCase(String.valueOf(params.get("isAsc"))) ? "ASC" : "DESC");
         }
         return safe;
-    }
-
-    /** 供批量装配复用的实名状态读取（列表已由子查询带回，此处保留给详情扩展）。 */
-    public Map<Long, String> realNameStatuses(List<Long> userIds)
-    {
-        Map<Long, String> result = new HashMap<>();
-        if (userIds == null || userIds.isEmpty())
-        {
-            return result;
-        }
-        List<AppUserRealNameRow> rows = mapper.selectRealNameStatusByUserIds(userIds);
-        if (rows != null)
-        {
-            for (AppUserRealNameRow row : rows)
-            {
-                result.put(row.getUserId(), row.getStatus());
-            }
-        }
-        return result;
     }
 }

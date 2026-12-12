@@ -9,8 +9,6 @@ public interface SysPromotionSlotMapper
 {
     List<SysPromotionSlot> selectSlots(@Param("slotType") String slotType);
 
-    SysPromotionSlot selectSlotById(@Param("slotId") Long slotId);
-
     SysPromotionSlot selectSlotByNo(@Param("slotType") String slotType, @Param("slotNo") Integer slotNo);
 
     /** 行锁：审核/免费直上时串行化同一坑位的占用判定 */

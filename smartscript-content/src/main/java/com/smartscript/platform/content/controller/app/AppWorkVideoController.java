@@ -38,9 +38,6 @@ import com.smartscript.platform.identity.IdentityProvider;
 @RequestMapping("/api/v1/content/videos")
 public class AppWorkVideoController
 {
-    /** 未登录 */
-    private static final int CODE_UNAUTHORIZED = 401;
-
     /** 参数/状态非法 */
     private static final int CODE_BAD_REQUEST = 400;
 

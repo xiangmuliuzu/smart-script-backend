@@ -58,12 +58,4 @@ public interface SysCopyrightApplicationMapper
      * @return 结果
      */
     public int deleteCopyrightApplicationByApplyIds(Long[] applyIds);
-
-    /**
-     * 根据作品ID查询版权申请
-     * 
-     * @param workId 作品ID
-     * @return 版权申请
-     */
-    public SysCopyrightApplication selectApplicationByWorkId(Long workId);
 }

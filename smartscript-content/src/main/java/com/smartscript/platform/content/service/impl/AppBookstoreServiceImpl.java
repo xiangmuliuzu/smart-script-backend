@@ -33,7 +33,6 @@ import com.smartscript.platform.content.dto.AppPreviewDto;
 import com.smartscript.platform.content.dto.AppRankingItem;
 import com.smartscript.platform.content.dto.AppRankingResult;
 import com.smartscript.platform.content.dto.AppTagDto;
-import com.smartscript.platform.content.dto.AppWorkCharacterDto;
 import com.smartscript.platform.content.dto.AppWorkDto;
 import com.smartscript.platform.content.dto.AppWorkFileDto;
 import com.smartscript.platform.content.dto.AppWorkQuery;
@@ -88,9 +87,6 @@ public class AppBookstoreServiceImpl implements IAppBookstoreService
 
     /** 频道/标签「正常」状态（PC 端口径：'0'=正常 '1'=停用） */
     private static final String STATUS_NORMAL = "0";
-
-    /** 试读开关「开启」取值（sys_work.preview_enabled 为 tinyint ↔ String） */
-    private static final String PREVIEW_ENABLED = "1";
 
     /** 章节免费标记「免费」取值（sys_work_chapter.is_free：0 付费 / 1 免费） */
     private static final String CHAPTER_FREE = "1";
@@ -667,14 +663,6 @@ public class AppBookstoreServiceImpl implements IAppBookstoreService
             list.add(toChapterDto(row, unlocked || isChapterReadable(work, row)));
         }
         return list;
-    }
-
-    /**
-     * 试读开关是否开启（库中 tinyint 以字符串 "0"/"1" 持有，NULL 视为未开启）。
-     */
-    private static boolean isPreviewEnabled(AppWorkDto work)
-    {
-        return work != null && PREVIEW_ENABLED.equals(work.getPreviewEnabled());
     }
 
     /**

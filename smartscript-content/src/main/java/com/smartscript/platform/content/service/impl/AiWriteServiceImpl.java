@@ -109,9 +109,6 @@ public class AiWriteServiceImpl implements IAiWriteService
     /** 本章摘要回写能力标识（write_type / 积分流水 remark） */
     private static final String CAPABILITY_CHAPTER_SUMMARY = "chapter-summary";
 
-    /** 大纲消耗额度（本批固定 1） */
-    private static final int QUOTA_COST_OUTLINE = 1;
-
     /** 去次数化：1 积分默认对应 token 数（sys_config key=ai.token.per.point，管理员可调，默认 1000） */
     private static final int DEFAULT_TOKEN_PER_POINT = 1000;
 

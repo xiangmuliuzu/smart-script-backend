@@ -31,7 +31,6 @@ import com.smartscript.platform.identity.IdentityProvider;
 @RequestMapping("/api/v1/content/copyright-seals")
 public class AppCopyrightSealController
 {
-    private static final int CODE_UNAUTHORIZED = 401;
     private static final int CODE_BAD_REQUEST = 400;
     private static final int CODE_NOT_FOUND = 404;
     private static final int CODE_CONFLICT = 409;

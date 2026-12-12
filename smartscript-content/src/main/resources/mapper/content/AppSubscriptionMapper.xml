@@ -30,13 +30,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		  and work_id = #{workId}
 	</delete>
 
-	<select id="countSubscribe" resultType="int">
-		select count(1)
-		from sys_subscribe
-		where user_id = #{userId}
-		  and work_id = #{workId}
-	</select>
-
 	<resultMap type="com.smartscript.platform.content.dto.AppSubscriptionItem" id="AppSubscriptionItemResult">
 		<id     property="workId"        column="work_id"        />
 		<result property="title"         column="title"          />

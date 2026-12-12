@@ -68,33 +68,6 @@ public interface IAppCopyrightService
     java.util.Map<String, Object> syncApplicationStatus(Long userId, Long applyId);
 
     /**
-     * @deprecated 请用 {@link #syncApplicationStatus}；保留兼容，内部转同步状态。
-     */
-    @Deprecated
-    default java.util.Map<String, Object> mockPushSupplement(Long userId, Long applyId, String content)
-    {
-        return syncApplicationStatus(userId, applyId);
-    }
-
-    /**
-     * @deprecated 请走 createPayOrder；保留兼容时内部转调建支付单。
-     */
-    @Deprecated
-    default AppCopyrightPayOrderDto submitApplication(Long userId, AppCopyrightApplyRequest request)
-    {
-        return createPayOrder(userId, request);
-    }
-
-    /**
-     * @deprecated 请走 createResubmitPayOrder。
-     */
-    @Deprecated
-    default AppCopyrightPayOrderDto resubmitApplication(Long userId, AppCopyrightResubmitRequest request)
-    {
-        return createResubmitPayOrder(userId, request);
-    }
-
-    /**
      * 删除版权申请（仅限pending状态）。
      *
      * @param applyId 申请ID

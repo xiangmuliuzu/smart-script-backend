@@ -9,6 +9,4 @@ public interface AppUserConsentMapper
 
     int countAcceptance(@Param("userId") Long userId, @Param("agreementType") String agreementType,
             @Param("agreementVersion") String agreementVersion);
-
-    int countByUser(@Param("userId") Long userId);
 }

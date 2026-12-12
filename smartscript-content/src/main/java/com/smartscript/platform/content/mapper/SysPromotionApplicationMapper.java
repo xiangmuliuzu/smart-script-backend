@@ -29,8 +29,6 @@ public interface SysPromotionApplicationMapper
 
     int updateAudit(SysPromotionApplication app);
 
-    int updatePaid(@Param("applyId") Long applyId, @Param("payTime") Date payTime);
-
     int cancel(@Param("applyId") Long applyId, @Param("updateBy") String updateBy);
 
     /** 切换锁定标记（仅投放中的记录） */

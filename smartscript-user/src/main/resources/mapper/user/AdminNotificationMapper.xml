@@ -197,13 +197,6 @@
            OR u.user_type NOT IN ('01', '02', '03')
     </select>
 
-    <select id="countReceivers" resultType="int">
-        SELECT COUNT(*)
-        FROM user_notification_receiver r
-        WHERE r.notification_id = #{notificationId}
-          AND r.deleted_flag = 0
-    </select>
-
     <!--
       受「站内信 × type」偏好关闭的用户（规格 §8.6）。
       稀疏存储：只有显式关闭才落库 enabled=0，未落库的组合默认开启，

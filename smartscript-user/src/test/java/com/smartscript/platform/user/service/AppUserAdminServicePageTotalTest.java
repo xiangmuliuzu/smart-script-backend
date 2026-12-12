@@ -2,16 +2,13 @@ package com.smartscript.platform.user.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.mockito.Mockito.verify;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import com.github.pagehelper.Page;
 import com.smartscript.platform.user.domain.admin.AppUserSummary;
 import com.smartscript.platform.user.mapper.AppUserAdminMapper;

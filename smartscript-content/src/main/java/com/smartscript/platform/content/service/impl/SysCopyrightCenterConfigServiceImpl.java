@@ -63,12 +63,6 @@ public class SysCopyrightCenterConfigServiceImpl implements ISysCopyrightCenterC
     }
 
     @Override
-    public SysCopyrightCenterConfig getActiveConfig()
-    {
-        return copyrightCenterConfigMapper.selectActiveConfig();
-    }
-
-    @Override
     public List<SysCopyrightCenterConfig> getActiveCenterList()
     {
         // 查询所有启用状态的版权中心（status = 'enabled'）

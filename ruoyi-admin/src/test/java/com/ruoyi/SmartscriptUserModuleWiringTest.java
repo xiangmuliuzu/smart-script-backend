@@ -74,24 +74,6 @@ class SmartscriptUserModuleWiringTest
         }
     }
 
-    private static String readRootPom() throws Exception
-    {
-        Path p = repoRoot().resolve("pom.xml");
-        String text = Files.readString(p, StandardCharsets.UTF_8);
-        if (text.contains("<modules>") && text.contains("ruoyi-admin"))
-        {
-            return text;
-        }
-        throw new IllegalStateException("root aggregator pom.xml not found");
-    }
-
-    private static String read(String rel) throws Exception
-    {
-        Path p = repoRoot().resolve(rel);
-        assertTrue(Files.exists(p), "missing file: " + rel);
-        return Files.readString(p, StandardCharsets.UTF_8);
-    }
-
     /**
      * 仓库根目录：从当前工作目录向上查找聚合 pom（同时含 ruoyi-admin 与 smartscript-content 子模块）。
      * surefire 的工作目录是各模块 basedir，故不能依赖某台机器的绝对路径。

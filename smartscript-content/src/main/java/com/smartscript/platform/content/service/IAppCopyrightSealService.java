@@ -2,8 +2,6 @@ package com.smartscript.platform.content.service;
 
 import java.util.List;
 import java.util.Map;
-import org.springframework.web.multipart.MultipartFile;
-import com.smartscript.platform.content.domain.SysCopyrightSeal;
 
 /**
  * App 端用户印章服务（用户侧：上传、查看、启用/停用、重新提交）。

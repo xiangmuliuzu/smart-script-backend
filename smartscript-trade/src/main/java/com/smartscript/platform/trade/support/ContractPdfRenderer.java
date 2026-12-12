@@ -123,28 +123,6 @@ public class ContractPdfRenderer
     }
 
     /**
-     * 将上传 PDF 的第 pageIndex（0 基）页渲染为 PNG 字节，供前端展示与拖拽定位。
-     *
-     * @param dpi 渲染分辨率，建议 100~150，越大越清晰但图片越大
-     */
-    public byte[] renderPageToPng(byte[] pdf, int pageIndex, float dpi) throws IOException
-    {
-        ensurePdfBoxChineseFont();
-        try (PDDocument doc = PDDocument.load(pdf))
-        {
-            if (pageIndex < 0 || pageIndex >= doc.getNumberOfPages())
-            {
-                throw new IOException("PDF 页码越界: " + pageIndex + "/" + doc.getNumberOfPages());
-            }
-            PDFRenderer renderer = new PDFRenderer(doc);
-            BufferedImage image = renderer.renderImageWithDPI(pageIndex, dpi);
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            ImageIO.write(image, "png", out);
-            return out.toByteArray();
-        }
-    }
-
-    /**
      * 一次性把整个 PDF 逐页渲染为 PNG 字节列表（索引即页号，0 基）。
      * <p>仅 {@code PDDocument.load} 一次并复用同一 {@link PDFRenderer}，避免逐页调用 {@code renderPageToPng}
      * 导致的 O(页数²) 全量解析开销。渲染过程中每页 BufferedImage 用完即可被 GC，堆占用不随页数线性堆积。

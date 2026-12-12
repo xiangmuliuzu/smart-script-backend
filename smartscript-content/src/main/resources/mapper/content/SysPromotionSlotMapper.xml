@@ -26,11 +26,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		order by slot_no
 	</select>
 
-	<select id="selectSlotById" resultMap="PromotionSlotResult">
-		<include refid="selectSlotVo"/>
-		where slot_id = #{slotId}
-	</select>
-
 	<select id="selectSlotByNo" resultMap="PromotionSlotResult">
 		<include refid="selectSlotVo"/>
 		where slot_type = #{slotType} and slot_no = #{slotNo}

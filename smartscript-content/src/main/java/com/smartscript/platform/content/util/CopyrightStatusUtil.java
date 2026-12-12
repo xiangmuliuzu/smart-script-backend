@@ -90,32 +90,6 @@ public class CopyrightStatusUtil
     {
         return STATUS_REMARK_MAP.getOrDefault(status, "");
     }
-    
-    /**
-     * 根据config_id调整备注（已分配到版权中心）
-     * 
-     * @param status 状态码
-     * @param hasConfigId 是否已分配版权中心
-     * @return 调整后的备注
-     */
-    public static String getRemarkByStatus(String status, boolean hasConfigId) 
-    {
-        if (STATUS_APPROVED.equals(status) && hasConfigId) {
-            return "已分配到版权中心，待提交到第三方API";
-        }
-        return getDefaultRemark(status);
-    }
-    
-    /**
-     * 检查状态是否有效
-     * 
-     * @param status 状态码
-     * @return 是否为有效状态
-     */
-    public static boolean isValidStatus(String status) 
-    {
-        return STATUS_TEXT_MAP.containsKey(status);
-    }
 
     /**
      * App 端展示状态：历史 pending/approved/submitted 统一展示为审核中。

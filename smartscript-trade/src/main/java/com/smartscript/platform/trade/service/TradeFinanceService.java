@@ -10,11 +10,9 @@ import com.ruoyi.common.utils.uuid.Seq;
 import com.smartscript.platform.trade.domain.SysBillRecord;
 import com.smartscript.platform.trade.domain.SysDemand;
 import com.smartscript.platform.trade.domain.SysDemandStage;
-import com.smartscript.platform.trade.domain.SysEscrow;
 import com.smartscript.platform.trade.domain.SysInvoice;
 import com.smartscript.platform.trade.domain.SysOrder;
 import com.smartscript.platform.trade.mapper.SysBillRecordMapper;
-import com.smartscript.platform.trade.mapper.SysEscrowMapper;
 import com.smartscript.platform.trade.mapper.SysFinanceStatsMapper;
 import com.smartscript.platform.trade.mapper.SysInvoiceMapper;
 import com.smartscript.platform.trade.mapper.SysOrderMapper;
@@ -25,7 +23,6 @@ import com.smartscript.platform.trade.mapper.SysOrderMapper;
 @Service
 public class TradeFinanceService
 {
-    private final SysEscrowMapper escrowMapper;
     private final SysInvoiceMapper invoiceMapper;
     private final SysBillRecordMapper billRecordMapper;
     private final SysFinanceStatsMapper financeStatsMapper;
@@ -35,14 +32,12 @@ public class TradeFinanceService
     @org.springframework.beans.factory.annotation.Autowired
     private TradeNotifyService notifyService;
 
-    public TradeFinanceService(SysEscrowMapper escrowMapper,
-                               SysInvoiceMapper invoiceMapper,
+    public TradeFinanceService(SysInvoiceMapper invoiceMapper,
                                SysBillRecordMapper billRecordMapper,
                                SysFinanceStatsMapper financeStatsMapper,
                                SysOrderMapper orderMapper,
                                JdbcTemplate jdbc)
     {
-        this.escrowMapper = escrowMapper;
         this.invoiceMapper = invoiceMapper;
         this.billRecordMapper = billRecordMapper;
         this.financeStatsMapper = financeStatsMapper;
@@ -785,31 +780,6 @@ public class TradeFinanceService
         result.put("incomeAmount", toDecimal(row.get("incomeAmount")));
         result.put("withdrawAmount", toDecimal(row.get("withdrawAmount")));
         return result;
-    }
-
-    /* ========== 资金托管 ========== */
-
-    public List<SysEscrow> getEscrowList(Long userId, String role, String status)
-    {
-        SysEscrow query = new SysEscrow();
-        if ("buyer".equals(role))
-        {
-            query.setBuyerId(userId);
-        }
-        else if ("seller".equals(role))
-        {
-            query.setSellerId(userId);
-        }
-        if (status != null && !status.isEmpty())
-        {
-            query.setStatus(status);
-        }
-        return escrowMapper.selectEscrowList(query);
-    }
-
-    public SysEscrow getEscrowDetail(Long escrowId)
-    {
-        return escrowMapper.selectEscrowById(escrowId);
     }
 
     /* ========== 发票 ========== */

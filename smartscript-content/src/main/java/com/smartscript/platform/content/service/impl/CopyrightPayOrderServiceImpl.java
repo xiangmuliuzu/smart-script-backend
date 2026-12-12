@@ -449,20 +449,6 @@ public class CopyrightPayOrderServiceImpl implements ICopyrightPayOrderService
         }
     }
 
-    private void requireMaterials(String fileUrl, String originality, String identity,
-            String creation, String other)
-    {
-        boolean has = StringUtils.isNotBlank(fileUrl)
-                || StringUtils.isNotBlank(originality)
-                || StringUtils.isNotBlank(identity)
-                || StringUtils.isNotBlank(creation)
-                || StringUtils.isNotBlank(other);
-        if (!has)
-        {
-            throw new IllegalArgumentException("请上传申请材料");
-        }
-    }
-
     /** 首版必填加严：作品样本 + 身份证明 */
     private void requireStrictMaterials(String fileUrl, String originality, String identity)
     {

@@ -59,20 +59,13 @@ public class AppCopyrightController
             @RequestParam(defaultValue = "10") Integer pageSize)
     {
         Long userId = identityProvider.currentUserId();
-        System.out.println("========== App版权申请列表查询 ==========");
-        System.out.println("当前用户ID: " + userId);
-        System.out.println("查询参数 - status: " + status + ", workName: " + workName + ", pageNum: " + pageNum + ", pageSize: " + pageSize);
-        
         if (userId == null)
         {
-            System.out.println("用户未登录，返回401");
             return AppApiResponse.fail(CODE_UNAUTHORIZED, "请先登录");
         }
 
         AppPageResult<AppCopyrightApplicationDto> result = copyrightService.getMyApplications(
                 userId, status, workName, pageNum, pageSize);
-        System.out.println("查询结果 - total: " + result.getTotal() + ", list.size: " + result.getList().size());
-        System.out.println("==========================================");
         return AppApiResponse.ok(result);
     }
 

@@ -1,6 +1,5 @@
 package com.smartscript.platform.content.service.impl;
 
-import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -458,26 +457,5 @@ public class AppCopyrightServiceImpl implements IAppCopyrightService
         AppCopyrightCertDto dto = new AppCopyrightCertDto();
         BeanUtils.copyProperties(cert, dto);
         return dto;
-    }
-
-    /**
-     * 解析日期字符串（yyyy-MM-dd）。
-     */
-    private Date parseDate(String dateStr)
-    {
-        if (StringUtils.isBlank(dateStr))
-        {
-            return null;
-        }
-        try
-        {
-            SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd");
-            return sdf.parse(dateStr);
-        }
-        catch (Exception e)
-        {
-            log.warn("日期解析失败: {}", dateStr, e);
-            return null;
-        }
     }
 }

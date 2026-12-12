@@ -19,7 +19,6 @@ import com.ruoyi.common.enums.BusinessType;
 import com.smartscript.platform.content.domain.SysRankingSnapshot;
 import com.smartscript.platform.content.service.ISysRankingSnapshotService;
 import com.smartscript.platform.content.service.IAppBookstoreService;
-import com.smartscript.platform.content.dto.AppRankingItem;
 
 /**
  * 排行榜管理（PC 后台）

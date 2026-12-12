@@ -10,7 +10,6 @@ public interface SysEscrowMapper
 {
     List<SysEscrow> selectEscrowList(SysEscrow query);
     SysEscrow selectEscrowById(Long escrowId);
-    int insertEscrow(SysEscrow escrow);
     int updateEscrow(SysEscrow escrow);
     SysEscrow selectEscrowByOrderId(Long orderId);
 }

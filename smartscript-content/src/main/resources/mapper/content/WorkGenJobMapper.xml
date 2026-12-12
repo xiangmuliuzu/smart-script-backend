@@ -81,15 +81,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		limit 1
 	</select>
 
-	<select id="selectByWorkId" resultMap="WorkGenJobResult">
-		select job_id, work_id, user_id, status, total, done_count, current_no, current_title,
-		       outline, characters, roster, genre, user_prompt, model, episodes, last_error, create_time, update_time
-		from sys_work_gen_job
-		where work_id = #{workId}
-		order by job_id desc
-		limit 20
-	</select>
-
 	<update id="updateProgress" parameterType="WorkGenJob">
 		update sys_work_gen_job
 		set status = #{status},

@@ -127,20 +127,6 @@ public class SysCopyrightCertServiceImpl implements ISysCopyrightCertService
                 || value.contains("mock-cert");
     }
 
-    /**
-     * 从版权申请创建电子证书
-     * 当申请状态变为 certificated 时自动调用此方法
-     * 
-     * @param application 版权申请对象（必须包含 certNo、certUrl、certTime 等证书信息）
-     * @return 创建的记录数
-     */
-    @Override
-    public int createCertFromApplication(SysCopyrightApplication application)
-    {
-        SysCopyrightCert cert = ensureCertFromApplication(application);
-        return cert == null ? 0 : 1;
-    }
-
     @Override
     public SysCopyrightCert ensureCertFromApplication(SysCopyrightApplication application)
     {

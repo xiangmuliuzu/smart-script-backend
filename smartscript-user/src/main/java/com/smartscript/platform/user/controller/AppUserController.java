@@ -27,7 +27,6 @@ import com.smartscript.platform.user.dto.RealNameSubmitRequest;
 import com.smartscript.platform.user.dto.UserProfileDto;
 import com.smartscript.platform.user.dto.UserProfileUpdateRequest;
 import com.smartscript.platform.user.dto.UserPublicProfileDto;
-import com.smartscript.platform.user.dto.UserSummaryDto;
 import com.smartscript.platform.user.exception.AppAuthException;
 import com.smartscript.platform.user.security.AppIdentityContext;
 import com.smartscript.platform.user.service.AppFileUploadService;

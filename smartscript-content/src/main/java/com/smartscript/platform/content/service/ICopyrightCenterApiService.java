@@ -51,14 +51,4 @@ public interface ICopyrightCenterApiService
      * @return 证书文件字节数组
      */
     byte[] downloadCertificate(String certNo, String apiUrl, String apiKey, String apiSecret);
-
-    /**
-     * 验证回调签名
-     * 
-     * @param data 回调数据
-     * @param signature 签名
-     * @param apiSecret API秘密
-     * @return 签名是否有效
-     */
-    boolean verifyCallbackSignature(String data, String signature, String apiSecret);
 }

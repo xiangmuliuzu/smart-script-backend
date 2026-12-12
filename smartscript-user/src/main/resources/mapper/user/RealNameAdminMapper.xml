@@ -151,11 +151,4 @@
         UPDATE user_real_name_auth SET pending_real_name = NULL WHERE id = #{applicationId}
     </update>
 
-    <select id="countPendingByUser" resultType="int">
-        SELECT COUNT(*)
-        FROM user_real_name_auth rna
-        WHERE rna.user_id = #{userId}
-          AND rna.status = 'PENDING'
-    </select>
-
 </mapper>

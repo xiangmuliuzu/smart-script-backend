@@ -1447,12 +1447,6 @@ public class TradeContractService
         return lock;
     }
 
-    /** 兼容旧调用：仅取当前用户 ID 的可编辑门禁。 */
-    private Long requireEditableParty(Long contractId)
-    {
-        return toLong(lockEditableContract(contractId).get("currentUserId"));
-    }
-
     /**
      * 校验并归一化上传件签章定位 JSON：数组，每项 {kind,page,x,y,w,rot}。
      * kind∈{signature,seal}；page∈[0,pageCount)；x/y/w∈[0,1] 比例坐标（左上角，y 自顶向下）；

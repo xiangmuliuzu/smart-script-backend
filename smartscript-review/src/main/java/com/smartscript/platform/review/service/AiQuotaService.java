@@ -3,13 +3,9 @@ package com.smartscript.platform.review.service;
 import com.smartscript.platform.review.domain.AiQuotaAccount;
 import com.smartscript.platform.review.domain.AiQuotaRecord;
 import com.smartscript.platform.review.domain.AiRequest;
-import com.smartscript.platform.review.domain.PointsAccount;
-import com.smartscript.platform.review.domain.PointsRecord;
 import com.smartscript.platform.review.mapper.AiQuotaAccountMapper;
 import com.smartscript.platform.review.mapper.AiQuotaRecordMapper;
 import com.smartscript.platform.review.mapper.AiRequestMapper;
-import com.smartscript.platform.review.mapper.PointsAccountMapper;
-import com.smartscript.platform.review.mapper.PointsRecordMapper;
 import com.smartscript.platform.review.mapper.OperationLogMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,12 +44,6 @@ public class AiQuotaService {
 
     @Autowired
     private AiRequestMapper aiRequestMapper;
-
-    @Autowired
-    private PointsAccountMapper pointsAccountMapper;
-
-    @Autowired
-    private PointsRecordMapper pointsRecordMapper;
 
     @Autowired
     private OperationLogMapper operationLogMapper;

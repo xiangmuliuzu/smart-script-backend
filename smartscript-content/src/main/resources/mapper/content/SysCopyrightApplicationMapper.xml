@@ -77,13 +77,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <include refid="selectCopyrightApplicationVo"/>
         where a.apply_id = #{applyId}
     </select>
-
-    <select id="selectApplicationByWorkId" parameterType="Long" resultMap="SysCopyrightApplicationResult">
-        <include refid="selectCopyrightApplicationVo"/>
-        where a.work_id = #{workId}
-        order by a.create_time desc
-        limit 1
-    </select>
         
     <insert id="insertCopyrightApplication" parameterType="SysCopyrightApplication" useGeneratedKeys="true" keyProperty="applyId">
         insert into sys_copyright_application

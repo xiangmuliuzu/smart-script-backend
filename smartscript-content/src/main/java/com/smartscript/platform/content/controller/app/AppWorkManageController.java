@@ -408,37 +408,6 @@ public class AppWorkManageController
     }
 
     /**
-     * 从请求体取整数，按 keys 顺序尝试（兼容 snake_case 与 camelCase）。
-     */
-    private static Integer asInteger(Map<String, Object> body, String... keys)
-    {
-        if (body == null)
-        {
-            return null;
-        }
-        for (String key : keys)
-        {
-            Object raw = body.get(key);
-            if (raw instanceof Number number)
-            {
-                return number.intValue();
-            }
-            if (raw instanceof String text && !text.isBlank())
-            {
-                try
-                {
-                    return Integer.valueOf(text.trim());
-                }
-                catch (NumberFormatException ignored)
-                {
-                    return null;
-                }
-            }
-        }
-        return null;
-    }
-
-    /**
      * 从请求体取价格（BigDecimal），兼容数字与数字字符串。
      */
     private static BigDecimal asDecimal(Map<String, Object> body, String key)

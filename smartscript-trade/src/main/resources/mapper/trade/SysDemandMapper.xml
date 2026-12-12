@@ -308,20 +308,6 @@
         where demand_id = #{demandId} and status = 'open'
     </update>
 
-    <!-- 状态与失败信息流转：仅更新传入的非空字段（status/failReason） -->
-    <update id="updateStatusAndFailReason">
-        update sys_demand
-        <set>
-            <if test="status != null">status = #{status},</if>
-            <if test="failReason != null">
-                fail_reason = #{failReason},
-                fail_at = NOW(),
-            </if>
-            updated_at = NOW()
-        </set>
-        where demand_id = #{demandId}
-    </update>
-
     <!-- 镜像当前活动轮次的截止/逾期到 sys_demand，供卡片/列表读取 -->
     <update id="mirrorRoundState">
         update sys_demand

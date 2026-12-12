@@ -17,7 +17,6 @@ import com.smartscript.platform.trade.domain.SysDemand;
 import com.smartscript.platform.trade.domain.SysDemandStage;
 import com.smartscript.platform.trade.domain.SysDemandSubmission;
 import com.smartscript.platform.trade.domain.SysInquiry;
-import com.smartscript.platform.trade.domain.SysOrder;
 import com.smartscript.platform.trade.domain.SysQuote;
 import com.smartscript.platform.trade.mapper.AdminNoticeMapper;
 import com.smartscript.platform.user.constant.AppAdminConstants;

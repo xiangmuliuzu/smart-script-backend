@@ -74,17 +74,6 @@
         )
     </insert>
 
-    <update id="updateInquiry" parameterType="com.smartscript.platform.trade.domain.SysInquiry">
-        update sys_inquiry
-        <set>
-            <if test="status != null">status = #{status},</if>
-            <if test="remark != null">remark = #{remark},</if>
-            <if test="updateBy != null">update_by = #{updateBy},</if>
-            <if test="updateTime != null">update_time = #{updateTime},</if>
-        </set>
-        where inquiry_id = #{inquiryId}
-    </update>
-
     <!-- CAS 状态流转：仅当前 status 落在 allowedFrom 内才写 target，并发抢改则影响 0 行（问题5）。 -->
     <update id="updateStatusCas">
         update sys_inquiry

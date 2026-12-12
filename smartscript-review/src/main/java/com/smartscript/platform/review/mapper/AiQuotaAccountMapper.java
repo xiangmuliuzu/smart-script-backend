@@ -59,11 +59,6 @@ public interface AiQuotaAccountMapper {
     int updateRefund(@Param("userId") Long userId, @Param("amount") java.math.BigDecimal amount, @Param("version") Long version);
 
     /**
-     * 乐观锁增加次数（积分兑换等获得）
-     */
-    int updateEarn(@Param("userId") Long userId, @Param("amount") java.math.BigDecimal amount, @Param("version") Long version);
-
-    /**
      * 预留锁定：可用次数转入预留（可用>=amount 且版本一致才成功）
      */
     int updateReserve(@Param("userId") Long userId, @Param("amount") java.math.BigDecimal amount, @Param("version") Long version);

@@ -53,10 +53,6 @@
         where prompt_key = #{promptKey}
     </select>
 
-    <select id="countPrompts" resultType="int">
-        select count(1) from sys_ai_prompt
-    </select>
-
     <insert id="insertPrompt" parameterType="com.smartscript.platform.content.domain.AiPrompt" useGeneratedKeys="true" keyProperty="promptId">
         insert into sys_ai_prompt (prompt_key, prompt_name, capability, scene, content, default_content,
                                    variables, locked, status, create_time, update_time, remark)

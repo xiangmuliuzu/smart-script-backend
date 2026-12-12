@@ -2,7 +2,6 @@ package com.smartscript.platform.user.service;
 
 import java.util.Base64;
 import java.util.Collections;
-import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -167,12 +166,5 @@ public class MaterialAccessLinkService
         {
             return rawRef;
         }
-    }
-
-    /** 供调用方列出允许的类型，避免误传。 */
-    public static List<String> supportedKinds()
-    {
-        return List.of(MaterialAccessTokenService.KIND_REAL_NAME,
-                MaterialAccessTokenService.KIND_FEEDBACK);
     }
 }

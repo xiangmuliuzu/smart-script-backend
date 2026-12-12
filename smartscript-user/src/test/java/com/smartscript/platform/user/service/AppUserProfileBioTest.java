@@ -13,7 +13,6 @@ import static org.mockito.Mockito.when;
 import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
-import com.smartscript.platform.user.constant.AppAuthErrorCodes;
 import com.smartscript.platform.user.constant.AppUserErrorCodes;
 import com.smartscript.platform.user.domain.AppUserRecord;
 import com.smartscript.platform.user.dto.UserProfileDto;

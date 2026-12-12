@@ -37,22 +37,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		from sys_banner
 	</sql>
 
-	<select id="selectBannerList" parameterType="SysBanner" resultMap="SysBannerResult">
-		<include refid="selectBannerVo"/>
-		<where>
-			<if test="title != null and title != ''">
-				AND title like concat('%', #{title}, '%')
-			</if>
-			<if test="position != null and position != ''">
-				AND position = #{position}
-			</if>
-			<if test="status != null and status != ''">
-				AND status = #{status}
-			</if>
-		</where>
-		order by position, sort_order, banner_id
-	</select>
-
 	<select id="selectBannerById" parameterType="Long" resultMap="SysBannerResult">
 		<include refid="selectBannerVo"/>
 		where banner_id = #{bannerId}

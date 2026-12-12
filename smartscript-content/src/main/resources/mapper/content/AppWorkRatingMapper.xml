@@ -35,12 +35,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		where work_id = #{workId}
 	</select>
 
-	<select id="selectAvgRating" resultType="java.math.BigDecimal">
-		select round(avg(score), 1)
-		from sys_work_rating
-		where work_id = #{workId}
-	</select>
-
 	<update id="refreshWorkRating">
 		update sys_work w
 		set rating = coalesce((select round(avg(r.score), 1)

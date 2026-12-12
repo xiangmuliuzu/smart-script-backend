@@ -140,11 +140,4 @@ public class MockCopyrightCenterApiServiceImpl implements ICopyrightCenterApiSer
             throw new RuntimeException("下载失败", e);
         }
     }
-
-    @Override
-    public boolean verifyCallbackSignature(String data, String signature, String apiSecret)
-    {
-        log.info("Mock: 验证回调签名");
-        return true;
-    }
 }

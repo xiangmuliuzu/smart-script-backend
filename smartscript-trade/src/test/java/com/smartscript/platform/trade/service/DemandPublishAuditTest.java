@@ -13,7 +13,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import java.math.BigDecimal;
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -23,7 +22,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 import com.smartscript.platform.trade.domain.SysDemand;
-import com.smartscript.platform.trade.domain.SysDemandStage;
 import com.smartscript.platform.trade.mapper.SysDemandMapper;
 import com.smartscript.platform.trade.mapper.SysDemandStageMapper;
 

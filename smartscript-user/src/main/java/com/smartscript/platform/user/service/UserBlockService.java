@@ -82,12 +82,6 @@ public class UserBlockService
         return blockMapper.countBlockRelation(userId, targetUserId) > 0;
     }
 
-    /** 任一方拉黑另一方即为 true。 */
-    public boolean blockedBetween(Long a, Long b)
-    {
-        return hasBlocked(a, b) || hasBlocked(b, a);
-    }
-
     /**
      * 互动前置校验：actor 对 other 执行操作前，若任一方已拉黑则拒绝。
      *

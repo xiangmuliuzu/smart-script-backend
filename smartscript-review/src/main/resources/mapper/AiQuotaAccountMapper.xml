@@ -127,15 +127,6 @@
         WHERE user_id = #{userId} AND version = #{version}
     </update>
 
-    <update id="updateEarn">
-        UPDATE sys_ai_quota_account
-        SET available_quota = available_quota + #{amount},
-            total_earned = total_earned + #{amount},
-            version = version + 1,
-            updated_at = NOW()
-        WHERE user_id = #{userId} AND version = #{version}
-    </update>
-
     <update id="updateReserve">
         UPDATE sys_ai_quota_account
         SET available_quota = available_quota - #{amount},

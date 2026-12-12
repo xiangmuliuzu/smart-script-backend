@@ -73,16 +73,6 @@
         limit 1
     </select>
 
-    <insert id="insertEscrow" parameterType="com.smartscript.platform.trade.domain.SysEscrow" useGeneratedKeys="true" keyProperty="escrowId">
-        insert into sys_escrow (
-            escrow_no, order_id, amount, paid_at, pay_channel, status,
-            release_time, release_reason, remark, create_by, create_time
-        ) values (
-            #{escrowNo}, #{orderId}, #{amount}, #{paidAt}, #{payChannel}, #{status},
-            #{releaseTime}, #{releaseReason}, #{remark}, #{createBy}, #{createTime}
-        )
-    </insert>
-
     <update id="updateEscrow" parameterType="com.smartscript.platform.trade.domain.SysEscrow">
         update sys_escrow
         <set>

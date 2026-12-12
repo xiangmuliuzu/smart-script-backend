@@ -17,10 +17,6 @@ public interface VisualModelMapper
     /** 模型详情 */
     VisualModel selectVisualModelById(Long modelId);
 
-    /** 按模型标识与类型查（未启用也返回，供调用前校验） */
-    VisualModel selectVisualModelByKey(@Param("modelKey") String modelKey,
-                                       @Param("modelType") String modelType);
-
     /** 启用模型（status='0'，按默认、sort、id 升序；modelType 空则不限类型） */
     List<VisualModel> selectEnabledVisualModelList(@Param("modelType") String modelType);
 

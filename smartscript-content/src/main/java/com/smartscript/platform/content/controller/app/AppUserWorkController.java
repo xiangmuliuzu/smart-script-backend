@@ -3,7 +3,6 @@ package com.smartscript.platform.content.controller.app;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -39,9 +38,6 @@ import com.smartscript.platform.identity.IdentityProvider;
 @RequestMapping("/api/v1/users/me/works")
 public class AppUserWorkController
 {
-    /** 未登录 */
-    private static final int CODE_UNAUTHORIZED = 401;
-
     /** 参数/状态非法 */
     private static final int CODE_BAD_REQUEST = 400;
 

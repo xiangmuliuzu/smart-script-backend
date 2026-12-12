@@ -13,7 +13,6 @@ import org.springframework.mock.web.MockMultipartFile;
 
 import com.smartscript.platform.api.AppApiResponse;
 import com.smartscript.platform.content.dto.AppWorkVideoCreateDto;
-import com.smartscript.platform.content.dto.AppWorkVideoUpdateDto;
 import com.smartscript.platform.content.dto.AppWorkVideoUploadDto;
 import com.smartscript.platform.content.exception.AppUserWorkUnauthorizedException;
 import com.smartscript.platform.content.service.IAppWorkVideoService;

@@ -1,6 +1,5 @@
 package com.smartscript.platform.content.mapper;
 
-import java.math.BigDecimal;
 import org.apache.ibatis.annotations.Param;
 
 /**
@@ -48,14 +47,6 @@ public interface AppWorkRatingMapper
      * @return 评分数（0 表示无人评分）
      */
     public int countByWork(@Param("workId") Long workId);
-
-    /**
-     * 作品平均分
-     *
-     * @param workId 作品ID
-     * @return ROUND(AVG(score), 1)；无人评分返回 null
-     */
-    public BigDecimal selectAvgRating(@Param("workId") Long workId);
 
     /**
      * 回写作品平均分到 sys_work.rating

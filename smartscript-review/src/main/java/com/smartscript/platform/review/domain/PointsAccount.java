@@ -1,7 +1,6 @@
 package com.smartscript.platform.review.domain;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
-import java.math.BigDecimal;
 import java.util.Date;
 
 /**

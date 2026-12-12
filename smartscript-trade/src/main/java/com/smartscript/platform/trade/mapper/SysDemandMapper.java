@@ -62,10 +62,6 @@ public interface SysDemandMapper
                        @Param("auditRemark") String auditRemark, @Param("auditorId") Long auditorId,
                        @Param("updateBy") String updateBy);
 
-    /** 状态与失败信息流转：仅更新非空字段（status/failReason） */
-    int updateStatusAndFailReason(@Param("demandId") Long demandId, @Param("status") String status,
-                        @Param("failReason") String failReason);
-
     /** 镜像当前活动轮次的截止/逾期到 sys_demand.due_at/is_overdue */
     int mirrorRoundState(@Param("demandId") Long demandId, @Param("dueAt") Date dueAt, @Param("overdue") Integer overdue);
 

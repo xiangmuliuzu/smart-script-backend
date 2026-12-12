@@ -35,9 +35,6 @@ public final class WorkGenPromptSupport
     /** 台账总预算 */
     private static final int LEDGER_LIMIT = 1600;
 
-    /** 集号正则（第N集：） */
-    private static final Pattern EPISODE_HEAD = Pattern.compile("^第\\s*(\\d{1,3})\\s*集[：:]", Pattern.MULTILINE);
-
     /** 本集出场名单 */
     private static final Pattern CAST_LINE = Pattern.compile("本集出场[：:]\\s*(.+)");
 
@@ -651,47 +648,6 @@ public final class WorkGenPromptSupport
             text = next;
         }
         return text.isEmpty() ? "" : "【前情摘要（已发生事实，勿重复交代）】\n" + text;
-    }
-
-    /** 从整份大纲取某一集的事件卡（先按集号，再按集名）。 */
-    public static String episodeCardFrom(String outline, String chapterTitle, int chapterNo)
-    {
-        String text = safe(outline);
-        Matcher matcher = EPISODE_HEAD.matcher(text);
-        List<int[]> heads = new ArrayList<>();
-        List<Integer> numbers = new ArrayList<>();
-        while (matcher.find())
-        {
-            heads.add(new int[] { matcher.start(), matcher.end() });
-            numbers.add(Integer.parseInt(matcher.group(1)));
-        }
-        if (heads.isEmpty())
-        {
-            return "";
-        }
-        for (int i = 0; i < heads.size(); i++)
-        {
-            if (numbers.get(i) == chapterNo)
-            {
-                int end = i + 1 < heads.size() ? heads.get(i + 1)[0] : text.length();
-                return text.substring(heads.get(i)[0], end).trim();
-            }
-        }
-        String name = safe(chapterTitle).replaceFirst("^第\\s*\\S+?\\s*[集章][：:·\\s]*", "").trim();
-        if (name.isEmpty())
-        {
-            return "";
-        }
-        for (int i = 0; i < heads.size(); i++)
-        {
-            int end = i + 1 < heads.size() ? heads.get(i + 1)[0] : text.length();
-            String block = text.substring(heads.get(i)[0], end);
-            if (block.contains(name))
-            {
-                return block.trim();
-            }
-        }
-        return "";
     }
 
     /** 从本集事件卡取「本集出场：A、B」。 */

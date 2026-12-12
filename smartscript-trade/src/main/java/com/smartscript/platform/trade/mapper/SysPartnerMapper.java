@@ -9,5 +9,4 @@ public interface SysPartnerMapper
     SysPartner selectPartnerById(Long partnerId);
     int insertPartner(SysPartner partner);
     int updatePartner(SysPartner partner);
-    int deletePartnerByIds(Long[] partnerIds);
 }

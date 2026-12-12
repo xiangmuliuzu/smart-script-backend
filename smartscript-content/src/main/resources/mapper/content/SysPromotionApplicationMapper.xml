@@ -139,16 +139,6 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		where apply_id = #{applyId} and status = 'pending'
 	</update>
 
-	<update id="updatePaid">
-		update sys_promotion_application
-		set status = 'paid',
-		    pay_status = 'paid',
-		    pay_time = #{payTime},
-		    lock_expire_at = null,
-		    update_time = sysdate()
-		where apply_id = #{applyId} and status = 'approved' and pay_status = 'unpaid'
-	</update>
-
 	<update id="cancel">
 		update sys_promotion_application
 		set status = 'cancelled',

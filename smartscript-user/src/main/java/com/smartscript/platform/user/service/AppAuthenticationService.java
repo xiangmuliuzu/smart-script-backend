@@ -1,7 +1,6 @@
 package com.smartscript.platform.user.service;
 
 import java.util.Date;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.dao.DuplicateKeyException;
@@ -10,7 +9,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.smartscript.platform.user.constant.AppAuthErrorCodes;
 import com.smartscript.platform.user.domain.AppUserRecord;
-import com.smartscript.platform.user.dto.AgreementAcceptanceDto;
 import com.smartscript.platform.user.dto.AuthSessionDto;
 import com.smartscript.platform.user.dto.CurrentUserDto;
 import com.smartscript.platform.user.dto.PasswordChangeRequest;
@@ -187,18 +185,6 @@ public class AppAuthenticationService
                 maskPhone(request.getPhone()), ip, "PASSWORD");
         auditLoginSuccessAfterCommit(maskPhone(request.getPhone()), ip, "scene=PASSWORD userId=" + user.getUserId());
         return issueSession(user, request.getDeviceId(), request.getDeviceName(), ip);
-    }
-
-    /**
-     * A 模块 PC 统一登录的 App 域入口：01/02/03 账号在 PC 网页上凭用户名或手机号 + 密码登录，
-     * 签发 App 凭证域令牌（与 App 端同一套若依 TokenService），绝不签发若依管理端 Token。
-     * 账号域判定由调用方（PcUnifiedLoginController）依据 user_type 完成，此处再防御一次：
-     * 非 01/02/03 一律按凭据错误处理，避免管理端账号误入 App 凭证域。
-     */
-    @Transactional
-    public AuthSessionDto pcPasswordLogin(String identifier, String password, String ip)
-    {
-        return ruoyiPasswordLogin(identifier, password, null, null, ip);
     }
 
     @Transactional

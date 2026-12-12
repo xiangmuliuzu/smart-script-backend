@@ -16,15 +16,6 @@
            与 DB CHECK 约束 ck_user_feedback_status 保持一致。
     -->
 
-    <sql id="phoneMaskExpr">
-        CASE
-          WHEN u.phonenumber IS NULL OR TRIM(u.phonenumber) = '' THEN NULL
-          WHEN CHAR_LENGTH(u.phonenumber) &gt;= 7
-            THEN CONCAT(LEFT(u.phonenumber, 3), '****', RIGHT(u.phonenumber, 4))
-          ELSE '***'
-        END
-    </sql>
-
     <!-- ================= 个人资料 ================= -->
 
     <update id="updateNickName">

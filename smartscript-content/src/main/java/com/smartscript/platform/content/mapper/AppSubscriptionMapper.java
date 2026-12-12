@@ -41,15 +41,6 @@ public interface AppSubscriptionMapper
     public int deleteSubscribe(@Param("userId") Long userId, @Param("workId") Long workId);
 
     /**
-     * 统计订阅关系是否存在
-     *
-     * @param userId 订阅人ID
-     * @param workId 作品ID
-     * @return 记录数（0 或 1）
-     */
-    public int countSubscribe(@Param("userId") Long userId, @Param("workId") Long workId);
-
-    /**
      * 我的追更列表（仅上架未删除作品，按订阅时间倒序；分页由调用方 PageHelper 驱动）
      *
      * @param userId 订阅人ID

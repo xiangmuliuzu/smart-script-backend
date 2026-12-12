@@ -16,5 +16,4 @@ public interface SysOrderMapper
     SysOrder selectOrderByInquiryId(Long inquiryId);
     List<SysOrder> selectAuthorizationHistoryByWorkId(Long workId);
     int insertOrder(SysOrder order);
-    int updateOrder(SysOrder order);
 }

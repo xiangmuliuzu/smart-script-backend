@@ -44,11 +44,6 @@
         ORDER BY l.log_id DESC
     </select>
 
-    <select id="selectReviewLogById" parameterType="Long" resultMap="ReviewLogResult">
-        <include refid="selectReviewLogVo"/>
-        WHERE log_id = #{logId}
-    </select>
-
     <insert id="insertReviewLog" parameterType="com.smartscript.platform.review.domain.ReviewLog" useGeneratedKeys="true" keyProperty="logId">
         INSERT INTO sys_review_log
         <trim prefix="(" suffix=")" suffixOverrides=",">

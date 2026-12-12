@@ -5,8 +5,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.smartscript.platform.content.domain.SysWorkTimelineEvent;
 
 /**
@@ -17,8 +15,6 @@ import com.smartscript.platform.content.domain.SysWorkTimelineEvent;
  */
 public final class WorkTimelineSupport
 {
-    private static final ObjectMapper MAPPER = new ObjectMapper();
-
     /** 允许的事件类型 */
     public static final String[] EVENT_TYPES = {
             "约定", "伏笔", "道具转移", "身份变化", "关系变化", "生死退场", "能力突破", "信息揭示", "期限", "其他"};
@@ -124,15 +120,6 @@ public final class WorkTimelineSupport
                 + "   deadlineNo 计划兑现的集号（整数，实在未定省略该键）；storyTime 故事内时间（可省略）。\n"
                 + "   closes：本集真正兑现掉的旧事件关键词数组（从既有未兑现事件的事实里摘 2~8 字原文，"
                 + "本集没兑现就填空数组 []）。不要为了收线硬填，没写就不填。\n";
-    }
-
-    /** 空的事件骨架，放在摘要 JSON 示例里 */
-    public static String emptyEventsJson()
-    {
-        ObjectNode node = MAPPER.createObjectNode();
-        node.putArray("events");
-        node.putArray("closes");
-        return node.toString();
     }
 
     /**

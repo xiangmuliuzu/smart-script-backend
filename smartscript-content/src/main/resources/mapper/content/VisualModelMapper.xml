@@ -51,12 +51,6 @@
         where model_id = #{modelId}
     </select>
 
-    <select id="selectVisualModelByKey" resultMap="VisualModelResult">
-        <include refid="selectVisualModelVo" />
-        where model_key = #{modelKey} and model_type = #{modelType}
-        limit 1
-    </select>
-
     <select id="selectEnabledVisualModelList" resultMap="VisualModelResult">
         <include refid="selectVisualModelVo" />
         where status = '0'

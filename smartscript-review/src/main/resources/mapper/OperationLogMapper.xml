@@ -61,10 +61,4 @@
         ORDER BY created_at DESC, log_id DESC
     </select>
 
-    <select id="countByModuleAndOperation" resultType="int">
-        SELECT COUNT(*) FROM sys_operation_log
-        WHERE module = #{module} AND operation = #{operation}
-          AND (#{targetId} IS NULL OR target_id = #{targetId})
-    </select>
-
 </mapper>
