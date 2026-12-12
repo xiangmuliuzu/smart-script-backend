@@ -41,6 +41,11 @@ class TradeOrderCancelSignedContractTest
         jdbc = mock(JdbcTemplate.class);
 
         orderService = new TradeOrderService();
+        @SuppressWarnings("unchecked")
+        var payments = (org.springframework.beans.factory.ObjectProvider<AlipaySandboxPaymentService>)
+                mock(org.springframework.beans.factory.ObjectProvider.class);
+        when(payments.getObject()).thenReturn(mock(AlipaySandboxPaymentService.class));
+        ReflectionTestUtils.setField(orderService, "sandboxPayments", payments);
         ReflectionTestUtils.setField(orderService, "orderMapper", orderMapper);
         ReflectionTestUtils.setField(orderService, "logMapper", mock(SysOrderStatusLogMapper.class));
         ReflectionTestUtils.setField(orderService, "jdbc", jdbc);
@@ -85,7 +90,7 @@ class TradeOrderCancelSignedContractTest
     {
         when(orderMapper.selectOrderById(ORDER_ID)).thenReturn(payingOrder());
         stubSignedContractCount(0);
-        when(jdbc.update(anyString(), any(), any(), any(), any())).thenReturn(1);
+        when(jdbc.update(org.mockito.ArgumentMatchers.contains("status = ? AND pay_time IS NULL"), any(), any(), any(), any(), eq("paying"))).thenReturn(1);
         when(jdbc.queryForList(anyString(), eq(Long.class), any())).thenReturn(List.of());
 
         assertDoesNotThrow(() -> orderService.cancelOrder(ORDER_ID, BUYER_ID, "取消原因"));
@@ -101,5 +106,38 @@ class TradeOrderCancelSignedContractTest
         RuntimeException e = assertThrows(RuntimeException.class,
                 () -> orderService.cancelOrder(ORDER_ID, SELLER_ID, null));
         assertTrue(e.getMessage().contains("只有买方"), e.getMessage());
+    }
+
+    @Test
+    void cancellationCannotFollowLastSignatureIntoPaying()
+    {
+        SysOrder order = payingOrder();
+        order.setStatus("confirmed");
+        when(orderMapper.selectOrderById(ORDER_ID)).thenReturn(order);
+        stubSignedContractCount(0);
+        RuntimeException failure = assertThrows(RuntimeException.class,
+                () -> orderService.cancelOrder(ORDER_ID, BUYER_ID, "取消"));
+        assertTrue(failure.getMessage().contains("订单状态已变化"));
+        org.mockito.Mockito.verify(jdbc).update(org.mockito.ArgumentMatchers.contains("AND status = ? AND pay_time IS NULL"),
+                eq("cancelled"), eq("取消"), any(), eq(ORDER_ID), eq("confirmed"));
+    }
+
+    @Test
+    void directPaymentWorksOfflineAndCreatesOnlyOneDelivery()
+    {
+        var delivery = mock(TradeDeliveryService.class);
+        ReflectionTestUtils.setField(orderService, "deliveryService", delivery);
+        // 没有可用的沙箱服务，直付仍只依赖本地订单与流水。
+        ReflectionTestUtils.setField(orderService, "sandboxPayments", null);
+        SysOrder order = payingOrder();
+        when(orderMapper.selectOrderById(ORDER_ID)).thenReturn(order);
+        when(jdbc.update(org.mockito.ArgumentMatchers.contains("pay_time = NOW()"),
+                eq("delivering"), any(), eq(ORDER_ID), eq("paying"))).thenReturn(1, 0);
+
+        assertThrows(RuntimeException.class, () -> orderService.directPayOrder(ORDER_ID, SELLER_ID));
+        assertDoesNotThrow(() -> orderService.directPayOrder(ORDER_ID, BUYER_ID));
+        assertThrows(RuntimeException.class, () -> orderService.directPayOrder(ORDER_ID, BUYER_ID));
+        org.mockito.Mockito.verify(delivery).createDeliveryForOrder(order);
+        org.mockito.Mockito.verify(jdbc).update(org.mockito.ArgumentMatchers.contains("SET status='CLOSED'"), eq(ORDER_ID));
     }
 }

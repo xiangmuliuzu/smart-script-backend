@@ -8,6 +8,8 @@ public interface SysInquiryMapper
 {
     List<SysInquiry> selectInquiryList(SysInquiry inquiry);
     SysInquiry selectInquiryById(Long inquiryId);
+    @org.apache.ibatis.annotations.Select("select inquiry_id from sys_inquiry where inquiry_id = #{inquiryId} for update")
+    Long lockInquiry(@Param("inquiryId") Long inquiryId);
     int insertInquiry(SysInquiry inquiry);
     int updateInquiry(SysInquiry inquiry);
     /**

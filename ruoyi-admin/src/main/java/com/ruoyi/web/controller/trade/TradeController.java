@@ -406,9 +406,10 @@ public class TradeController extends BaseController
     @PreAuthorize("@ss.hasPermi('trade:quote:edit')")
     @Log(title = "C-Quote", businessType = BusinessType.UPDATE)
     @PutMapping("/trade/quote/{quoteId}/accept")
-    public AjaxResult acceptQuote(@PathVariable Long quoteId)
+    public AjaxResult acceptQuote(@PathVariable Long quoteId,
+            @RequestParam(required = false) java.math.BigDecimal expectedPrice)
     {
-        SysOrder order = quoteService.acceptQuote(quoteId);
+        SysOrder order = quoteService.acceptQuote(quoteId, TradeQuoteService.OPERATOR_ROLE_BUYER, expectedPrice);
         return AjaxResult.success(order);
     }
 
@@ -430,9 +431,10 @@ public class TradeController extends BaseController
     @PreAuthorize("@ss.hasPermi('trade:quote:edit')")
     @Log(title = "C-Quote-SellerConfirm", businessType = BusinessType.UPDATE)
     @PutMapping("/trade/quote/{quoteId}/seller-accept")
-    public AjaxResult sellerAcceptQuote(@PathVariable Long quoteId)
+    public AjaxResult sellerAcceptQuote(@PathVariable Long quoteId,
+            @RequestParam(required = false) java.math.BigDecimal expectedPrice)
     {
-        SysOrder order = quoteService.acceptQuote(quoteId, TradeQuoteService.OPERATOR_ROLE_SELLER);
+        SysOrder order = quoteService.acceptQuote(quoteId, TradeQuoteService.OPERATOR_ROLE_SELLER, expectedPrice);
         return AjaxResult.success(order);
     }
 

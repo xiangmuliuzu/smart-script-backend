@@ -59,6 +59,9 @@ public class TradeOrderService
     private JdbcTemplate jdbc;
 
     @Autowired
+    private org.springframework.beans.factory.ObjectProvider<AlipaySandboxPaymentService> sandboxPayments;
+
+    @Autowired
     private TradeFinanceService financeService;
 
     @Autowired
@@ -587,6 +590,10 @@ public class TradeOrderService
         }
         // 合同双方已签满（completed/archived）即不可直接取消：paying 且有合同正是签满后的状态，
         // 不能与免签单（paying、无合同）混为一谈放行未付款取消。
+        // 与签署保持合同 → 订单的锁顺序，等待中的取消不能跨过最后一签。
+        List<Long> voidedContractIds = jdbc.queryForList(
+                "SELECT contract_id FROM sys_contract WHERE order_id = ? AND status IN ('pending', 'partial_signed') FOR UPDATE",
+                Long.class, orderId);
         if (hasSignedContract(orderId))
         {
             throw new RuntimeException("合同双方已签署完成，订单不可直接取消，如需终止请联系平台处理");
@@ -599,11 +606,15 @@ public class TradeOrderService
             throw new RuntimeException("订单已付款或已进入后续环节，不可取消，当前状态: " + prevStatus);
         }
 
-        // CAS 落库：仅 confirmed 或未付款的 paying 可取消，叠加 pay_time IS NULL 防与付款并发竞态；取消原因落 remark（toAppMap / 列表按 cancelReason 展示）
+        // 必须仍为读到的原状态。免签单也不能带有待签合同。
+        if (ORDER_STATUS_PAYING.equals(prevStatus) && !voidedContractIds.isEmpty())
+        {
+            throw new RuntimeException("订单存在合同，请刷新后重试");
+        }
         String actor = safeGetOperatorName();
         int changed = jdbc.update("UPDATE sys_order SET status = ?, remark = ?, update_by = ?, update_time = NOW() "
-                + "WHERE order_id = ? AND status IN ('confirmed', 'paying') AND pay_time IS NULL",
-                ORDER_STATUS_CANCELLED, reason, actor, orderId);
+                + "WHERE order_id = ? AND status = ? AND pay_time IS NULL",
+                ORDER_STATUS_CANCELLED, reason, actor, orderId, prevStatus);
         if (changed != 1)
         {
             throw new RuntimeException("订单状态已变化，请刷新后重试");
@@ -611,9 +622,10 @@ public class TradeOrderService
 
         // 连带作废尚未签满的合同（pending/partial_signed），彻底切断后续签署驱动订单的回退路径；
         // 作废后向双方在线合同页推 status_changed，正在浏览/签署/编辑的页面即时弹窗锁定
-        List<Long> voidedContractIds = jdbc.queryForList(
-                "SELECT contract_id FROM sys_contract WHERE order_id = ? AND status IN ('pending', 'partial_signed')",
-                Long.class, orderId);
+        if (ORDER_STATUS_PAYING.equals(prevStatus))
+        {
+            sandboxPayments.getObject().closePendingForCancellation(orderId);
+        }
         jdbc.update("UPDATE sys_contract SET status = 'cancelled', update_time = NOW() "
                 + "WHERE order_id = ? AND status IN ('pending', 'partial_signed')", orderId);
         for (Long voidedId : voidedContractIds)

@@ -34,6 +34,8 @@ import com.smartscript.platform.trade.service.TradeOrderService;
 @RequestMapping("/api/v1/trade/order")
 public class AppTradeOrderController
 {
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AppTradeOrderController.class);
+
     private final TradeOrderService orderService;
     @org.springframework.beans.factory.annotation.Autowired
     private com.smartscript.platform.trade.service.AlipaySandboxPaymentService sandboxPayment;
@@ -208,7 +210,10 @@ public class AppTradeOrderController
     {
         try { return AppApiResponse.ok(sandboxPayment.create(orderId, currentUserId(), refresh)); }
         catch (IllegalArgumentException | IllegalStateException e) { return AppApiResponse.fail(400, e.getMessage()); }
-        catch (RuntimeException e) { return AppApiResponse.fail(500, "沙箱支付暂不可用"); }
+        catch (RuntimeException e) {
+            log.error("沙箱支付创建失败 orderId={} type={}", orderId, e.getClass().getSimpleName());
+            return AppApiResponse.fail(500, "沙箱支付暂不可用");
+        }
     }
 
     /** 向支付宝查询并验证支付结果后，才推进订单。 */
@@ -217,7 +222,10 @@ public class AppTradeOrderController
     {
         try { return AppApiResponse.ok(sandboxPayment.confirm(orderId, currentUserId())); }
         catch (IllegalArgumentException | IllegalStateException e) { return AppApiResponse.fail(400, e.getMessage()); }
-        catch (RuntimeException e) { return AppApiResponse.fail(500, "沙箱支付暂不可用"); }
+        catch (RuntimeException e) {
+            log.error("沙箱支付确认失败 orderId={} type={}", orderId, e.getClass().getSimpleName());
+            return AppApiResponse.fail(500, "沙箱支付暂不可用");
+        }
     }
 
     /** 临时直付：跳过支付宝沙箱，订单直接按已付款进入交割（测试通道，与版权零元直付同性质）。 */

@@ -61,6 +61,10 @@
         where q.quote_id = #{quoteId}
     </select>
 
+    <select id="selectQuoteForUpdate" parameterType="Long" resultMap="SysQuoteResult">
+        select * from sys_quote where quote_id = #{quoteId} for update
+    </select>
+
     <insert id="insertQuote" parameterType="com.smartscript.platform.trade.domain.SysQuote" useGeneratedKeys="true" keyProperty="quoteId">
         insert into sys_quote (
             quote_no, inquiry_id, seller_id, quoter_id, quoter_role, price,
@@ -85,7 +89,7 @@
             <if test="updateBy != null">update_by = #{updateBy},</if>
             <if test="updateTime != null">update_time = #{updateTime},</if>
         </set>
-        where quote_id = #{quoteId}
+        where quote_id = #{quoteId} and status in ('pending', 'pending_seller')
     </update>
 
     <!-- 报价状态 CAS 写回：仅当当前状态仍为 expectStatus 时生效；返回 0 表示已被并发处理 -->

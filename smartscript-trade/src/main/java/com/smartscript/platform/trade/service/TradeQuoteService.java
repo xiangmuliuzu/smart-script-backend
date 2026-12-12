@@ -6,6 +6,7 @@ import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.uuid.Seq;
 import com.smartscript.platform.trade.domain.SysInquiry;
@@ -118,10 +119,9 @@ public class TradeQuoteService
         {
             throw new RuntimeException("关联询盘ID不能为空");
         }
-        if (quote.getPrice() == null)
-        {
-            throw new RuntimeException("报价金额不能为空");
-        }
+        validatePrice(quote.getPrice());
+        // 报价写入前锁住询盘，避免已成交或已关闭的询盘收到新报价。
+        inquiryMapper.lockInquiry(quote.getInquiryId());
         SysInquiry inquiry = inquiryMapper.selectInquiryById(quote.getInquiryId());
         if (inquiry == null)
         {
@@ -176,12 +176,10 @@ public class TradeQuoteService
         // 提交报价后询盘进入 quoted（PRD APP-CREATOR-03 待回复→已报价）
         if (TradeInquiryService.INQUIRY_STATUS_PENDING.equals(inquiry.getStatus()))
         {
-            SysInquiry update = new SysInquiry();
-            update.setInquiryId(inquiry.getInquiryId());
-            update.setStatus(TradeInquiryService.INQUIRY_STATUS_QUOTED);
-            update.setUpdateBy(quote.getCreateBy());
-            update.setUpdateTime(new Date());
-            inquiryMapper.updateInquiry(update);
+            int changed = inquiryMapper.updateStatusCas(inquiry.getInquiryId(),
+                    TradeInquiryService.INQUIRY_STATUS_QUOTED,
+                    List.of(TradeInquiryService.INQUIRY_STATUS_PENDING), quote.getCreateBy());
+            if (changed != 1) throw new ServiceException("询盘状态已变化，请刷新后重试", 409);
         }
         notifyService.notifyQuoteSubmitted(quote, inquiry);
         return quote;
@@ -205,7 +203,7 @@ public class TradeQuoteService
     @Transactional
     public int modifyQuote(Long quoteId, SysQuote patch, String operatorRole)
     {
-        SysQuote quote = quoteMapper.selectQuoteById(quoteId);
+        SysQuote quote = quoteMapper.selectQuoteForUpdate(quoteId);
         if (quote == null)
         {
             throw new RuntimeException("报价不存在: " + quoteId);
@@ -215,6 +213,7 @@ public class TradeQuoteService
             throw new RuntimeException("仅待确认报价可修改，当前状态: " + quote.getStatus());
         }
         assertQuoteOwner(quote, operatorRole, "修改");
+        inquiryMapper.lockInquiry(quote.getInquiryId());
         SysInquiry inquiry = inquiryMapper.selectInquiryById(quote.getInquiryId());
         if (inquiry == null)
         {
@@ -224,6 +223,7 @@ public class TradeQuoteService
         // 改价同样受作品议价区间约束（2026-09-30 决策：双方所有出价都须在区间内）
         if (patch.getPrice() != null)
         {
+            validatePrice(patch.getPrice());
             assertPriceWithinNegotiableRange(inquiry.getWorkId(), patch.getPrice(), "修改报价");
         }
         SysQuote update = new SysQuote();
@@ -240,19 +240,27 @@ public class TradeQuoteService
         update.setUpdateBy(safeGetOperatorName());
         update.setUpdateTime(new Date());
         int changed = quoteMapper.updateQuote(update);
-        if (changed == 1)
+        if (changed != 1) throw new ServiceException("报价状态已变化，请刷新后重试", 409);
+        if (patch.getPrice() != null)
         {
-            if (patch.getPrice() != null)
-            {
-                quote.setPrice(patch.getPrice());
-            }
-            if (patch.getDescription() != null)
-            {
-                quote.setDescription(patch.getDescription());
-            }
-            notifyService.notifyQuoteModified(quote, inquiry, safeGetOperatorName(), System.currentTimeMillis());
+            quote.setPrice(patch.getPrice());
         }
+        if (patch.getDescription() != null)
+        {
+            quote.setDescription(patch.getDescription());
+        }
+        notifyService.notifyQuoteModified(quote, inquiry, safeGetOperatorName(), System.currentTimeMillis());
         return changed;
+    }
+
+    // sys_quote.price 与订单金额均以元存储，最多两位小数。
+    static void validatePrice(BigDecimal price)
+    {
+        if (price == null || price.signum() <= 0 || price.compareTo(new BigDecimal("9999999999.99")) > 0
+                || price.stripTrailingZeros().scale() > 2)
+        {
+            throw new ServiceException("报价须大于零且不超过 9999999999.99 元，最多两位小数", 400);
+        }
     }
 
     /** 当前时间 + days 天 */
@@ -285,7 +293,7 @@ public class TradeQuoteService
     /**
      * 接受报价（甲方 PC = 买方视角）：买方接受卖方报价（pending）→ 生成订单。
      */
-    @Transactional
+    @Transactional(noRollbackFor = ExpiredQuoteException.class)
     public SysOrder acceptQuote(Long quoteId)
     {
         return acceptQuote(quoteId, OPERATOR_ROLE_BUYER);
@@ -298,22 +306,35 @@ public class TradeQuoteService
      *
      * @param operatorRole 操作端角色：{@link #OPERATOR_ROLE_BUYER} / {@link #OPERATOR_ROLE_SELLER}
      */
-    @Transactional
+    @Transactional(noRollbackFor = ExpiredQuoteException.class)
     public SysOrder acceptQuote(Long quoteId, String operatorRole)
     {
-        SysQuote quote = quoteMapper.selectQuoteById(quoteId);
+        return acceptQuote(quoteId, operatorRole, null);
+    }
+
+    @Transactional(noRollbackFor = ExpiredQuoteException.class)
+    public SysOrder acceptQuote(Long quoteId, String operatorRole, BigDecimal expectedPrice)
+    {
+        SysQuote quote = quoteMapper.selectQuoteForUpdate(quoteId);
         if (quote == null)
         {
             throw new RuntimeException("报价不存在: " + quoteId);
         }
         assertCanConfirm(quote, operatorRole, "接受");
+        validatePrice(quote.getPrice());
+        // 旧客户端未带确认金额时，仅接受从未修改的原始报价。
+        if (expectedPrice == null ? quote.getUpdateTime() != null : quote.getPrice().compareTo(expectedPrice) != 0)
+        {
+            throw new ServiceException("报价已变化，请刷新报价并重新确认金额", 409);
+        }
         if (quote.getExpireAt() != null && quote.getExpireAt().before(new Date()))
         {
             // 过期报价不可接受，顺带纠正状态（CAS，并发已处理则静默跳过）
             quoteMapper.updateQuoteStatusCas(quoteId, QUOTE_EXPIRED, quote.getStatus(), safeGetOperatorName());
-            throw new RuntimeException("报价已过期，不可接受");
+            throw new ExpiredQuoteException();
         }
 
+        inquiryMapper.lockInquiry(quote.getInquiryId());
         SysInquiry inquiry = inquiryMapper.selectInquiryById(quote.getInquiryId());
         if (inquiry == null)
         {
@@ -487,6 +508,15 @@ public class TradeQuoteService
         catch (Exception e)
         {
             return "system";
+        }
+    }
+
+    // 仅过期状态需要在返回业务错误时提交，其他建单异常仍整体回滚。
+    private static final class ExpiredQuoteException extends RuntimeException
+    {
+        private ExpiredQuoteException()
+        {
+            super("报价已过期，不可接受");
         }
     }
 }

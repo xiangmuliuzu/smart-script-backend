@@ -102,10 +102,53 @@ class AlipaySandboxPaymentServiceTest {
         when(response.getTradeNo()).thenReturn("alipay-trade");
         when(response.getTotalAmount()).thenReturn("12.00");
         assertThrows(IllegalArgumentException.class, () -> service.confirm(1L, 3L));
+        when(jdbc.update(contains("SET status='PAID'"), eq("alipay-trade"), eq(1L))).thenReturn(1);
         assertEquals(true, service.confirm(1L, 2L).get("paid"));
         verify(orders).payOrder(1L, 2L);
         when(jdbc.queryForList(anyString(), eq(1L))).thenReturn(List.of(Map.of("out_trade_no", "SSSB123", "buyer_id", 2L, "amount", new BigDecimal("12.00"), "status", "PAID")));
         assertEquals(true, service.confirm(1L, 2L).get("paid"));
         verify(orders, times(1)).payOrder(1L, 2L);
+    }
+
+    @Test void failedCloseKeepsOriginalNumberAndRechecksPayment() throws Exception {
+        when(jdbc.queryForMap(contains("FOR UPDATE"), eq(1L))).thenReturn(Map.of(
+                "out_trade_no", "SSSB123", "buyer_id", 2L, "amount", new BigDecimal("12.00"), "status", "PENDING"));
+        var waiting = mock(AlipayTradeQueryResponse.class);
+        when(waiting.isSuccess()).thenReturn(true);
+        when(waiting.getTradeStatus()).thenReturn("WAIT_BUYER_PAY");
+        when(client.execute(any(AlipayTradeQueryRequest.class))).thenReturn(waiting);
+        when(client.execute(any(com.alipay.api.request.AlipayTradeCloseRequest.class)))
+                .thenThrow(new com.alipay.api.AlipayApiException("timeout"));
+        assertThrows(IllegalStateException.class, () -> service.create(1L, 2L, true));
+        verify(client, times(2)).execute(any(AlipayTradeQueryRequest.class));
+        verify(client, never()).execute(any(AlipayTradePrecreateRequest.class));
+        verify(jdbc, never()).update(contains("SET out_trade_no"), any(), any());
+    }
+
+    @Test void paymentDuringRefreshIsSettledInsteadOfReplaced() throws Exception {
+        when(jdbc.queryForMap(contains("FOR UPDATE"), eq(1L))).thenReturn(Map.of(
+                "out_trade_no", "SSSB123", "buyer_id", 2L, "amount", new BigDecimal("12.00"), "status", "PENDING"));
+        var close = mock(com.alipay.api.response.AlipayTradeCloseResponse.class);
+        when(client.execute(any(com.alipay.api.request.AlipayTradeCloseRequest.class))).thenReturn(close);
+        doReturn(Map.of("paid", false), Map.of("paid", true)).when(service).confirm(1L, 2L);
+        assertEquals(true, service.create(1L, 2L, true).get("paid"));
+        verify(client, never()).execute(any(AlipayTradePrecreateRequest.class));
+    }
+
+    @Test void cancellationCannotIgnoreUnconfirmedClose() throws Exception {
+        when(jdbc.queryForList(contains("SELECT out_trade_no"), eq(String.class), eq(1L))).thenReturn(List.of("SSSB123"));
+        var close = mock(com.alipay.api.response.AlipayTradeCloseResponse.class);
+        when(client.execute(any(com.alipay.api.request.AlipayTradeCloseRequest.class))).thenReturn(close);
+        var query = mock(AlipayTradeQueryResponse.class);
+        when(client.execute(any(AlipayTradeQueryRequest.class))).thenReturn(query);
+        when(query.isSuccess()).thenReturn(true);
+        when(query.getOutTradeNo()).thenReturn("SSSB123");
+        when(query.getTradeStatus()).thenReturn("WAIT_BUYER_PAY", "TRADE_SUCCESS", "TRADE_CLOSED");
+        assertThrows(IllegalStateException.class, () -> service.closePendingForCancellation(1L));
+        assertThrows(IllegalStateException.class, () -> service.closePendingForCancellation(1L));
+        verify(jdbc, never()).update(contains("CLOSED"), eq(1L), eq("SSSB123"));
+        when(jdbc.update(contains("CLOSED"), eq(1L), eq("SSSB123"))).thenReturn(1);
+        assertDoesNotThrow(() -> service.closePendingForCancellation(1L));
+        verify(jdbc).update(contains("CLOSED"), eq(1L), eq("SSSB123"));
     }
 }

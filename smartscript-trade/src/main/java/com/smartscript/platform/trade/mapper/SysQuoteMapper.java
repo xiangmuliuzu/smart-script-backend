@@ -8,6 +8,7 @@ public interface SysQuoteMapper
 {
     List<SysQuote> selectQuoteList(SysQuote quote);
     SysQuote selectQuoteById(Long quoteId);
+    SysQuote selectQuoteForUpdate(Long quoteId);
     int insertQuote(SysQuote quote);
     int updateQuote(SysQuote quote);
 

@@ -266,7 +266,8 @@ public class AppTradeQuoteController
      * - 买方议价(status=pending_seller)：卖方可接受 → 生成订单
      */
     @PutMapping("/{id}/accept")
-    public AppApiResponse<Map<String, Object>> accept(@PathVariable Long id)
+    public AppApiResponse<Map<String, Object>> accept(@PathVariable Long id,
+            @RequestParam(required = false) BigDecimal expectedPriceFen)
     {
         Long currentUserId = currentUserId();
         SysQuote quote = quoteService.selectQuoteById(id);
@@ -299,10 +300,10 @@ public class AppTradeQuoteController
             return AppApiResponse.fail(403, "无权操作该报价");
         }
 
-        SysOrder order = quoteService.acceptQuote(id, operatorRole);
+        SysOrder order = quoteService.acceptQuote(id, operatorRole, fenToYuan(expectedPriceFen));
 
         // 向关联的 TRADE 会话发送系统消息
-        String amountYuan = formatYuan(quote.getPrice());
+        String amountYuan = formatYuan(order.getTotalAmount());
         chatService.sendNoticeByInquiryId(quote.getInquiryId(),
                 "[接受] 报价已接受，成交金额 " + amountYuan + "，订单已生成");
         // 可点击跳转的系统消息：四端按 `[订单]{json}` 前缀渲染成订单跳转卡片
@@ -389,7 +390,10 @@ public class AppTradeQuoteController
     private BigDecimal fenToYuan(BigDecimal fen)
     {
         if (fen == null) return null;
-        return fen.divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
+        if (fen.signum() <= 0 || fen.compareTo(new BigDecimal("999999999999")) > 0
+                || fen.stripTrailingZeros().scale() > 0)
+            throw new com.ruoyi.common.exception.ServiceException("报价金额必须是有效的正整数分", 400);
+        return fen.movePointLeft(2).setScale(2);
     }
 
     /** 库存元→APP出参分 */
