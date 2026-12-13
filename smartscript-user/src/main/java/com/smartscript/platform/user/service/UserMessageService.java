@@ -106,8 +106,8 @@ public class UserMessageService
     {
         String role = "BUYER".equals(portalRole) || "SELLER".equals(portalRole) ? portalRole : null;
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("total", centerMapper.countUnread(userId, role));
         Map<String, Integer> byType = new TreeMap<>();
+        int totalUnread = 0;
         List<Map<String, Object>> rows = centerMapper.countUnreadGroupByType(userId, role);
         if (rows != null)
         {
@@ -119,9 +119,12 @@ public class UserMessageService
                 {
                     continue;
                 }
-                byType.put(String.valueOf(type), ((Number) total).intValue());
+                int count = ((Number) total).intValue();
+                byType.put(String.valueOf(type), count);
+                totalUnread += count;
             }
         }
+        result.put("total", totalUnread);
         result.put("byType", byType);
         return result;
     }

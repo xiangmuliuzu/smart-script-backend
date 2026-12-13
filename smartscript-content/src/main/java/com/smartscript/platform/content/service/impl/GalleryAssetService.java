@@ -1,6 +1,8 @@
 package com.smartscript.platform.content.service.impl;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,13 +58,36 @@ public class GalleryAssetService
                 "SELECT g.id, g.name, g.style" + from + " GROUP BY g.id, g.name, g.style"
                         + " HAVING COUNT(DISTINCT v.angle) = 3 ORDER BY g.id DESC LIMIT ? OFFSET ?",
                 pageArgs.toArray());
-        for (Map<String, Object> row : rows)
+        if (!rows.isEmpty())
         {
-            Map<String, Object> views = new LinkedHashMap<>();
-            jdbc.query("SELECT angle, image_url FROM sys_gallery_group_view WHERE group_id = ?",
-                    rs -> { views.put(rs.getString("angle"), rs.getString("image_url")); },
-                    row.get("id"));
-            row.put("views", views);
+            List<Object> groupIds = new ArrayList<>(rows.size());
+            for (Map<String, Object> row : rows)
+            {
+                if (row.get("id") != null)
+                {
+                    groupIds.add(row.get("id"));
+                }
+            }
+            Map<Long, Map<String, Object>> viewsByGroup = new HashMap<>();
+            if (!groupIds.isEmpty())
+            {
+                String placeholders = String.join(",", Collections.nCopies(groupIds.size(), "?"));
+                jdbc.query("SELECT group_id, angle, image_url FROM sys_gallery_group_view WHERE group_id IN (" + placeholders + ")",
+                        rs -> {
+                            long gid = rs.getLong("group_id");
+                            viewsByGroup.computeIfAbsent(gid, k -> new LinkedHashMap<>())
+                                    .put(rs.getString("angle"), rs.getString("image_url"));
+                        },
+                        groupIds.toArray());
+            }
+            for (Map<String, Object> row : rows)
+            {
+                Object idObj = row.get("id");
+                Map<String, Object> views = idObj instanceof Number
+                        ? viewsByGroup.getOrDefault(((Number) idObj).longValue(), new LinkedHashMap<>())
+                        : new LinkedHashMap<>();
+                row.put("views", views);
+            }
         }
         return rows;
     }

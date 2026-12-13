@@ -39,30 +39,30 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		       r.last_read_chapter_id,
 		       ch.chapter_no as last_read_chapter_no,
 		       r.last_read_at
-		from sys_work w
+		from (
+			select raw_acq.work_id, max(raw_acq.acquire_time) as acquire_time
+			from (
+				select o.work_id,
+				       coalesce(o.complete_time, o.pay_time, o.created_at) as acquire_time
+				from sys_order o
+				where o.buyer_id = #{userId}
+				  and o.status = 'completed'
+				union all
+				select a.work_id,
+				       a.start_date as acquire_time
+				from sys_copyright_authorization a
+				where a.licensee_id = #{userId}
+				  and a.status = 'active'
+				  and a.start_date &lt;= curdate()
+				  and (a.end_date is null or a.end_date &gt;= curdate())
+			) raw_acq
+			group by raw_acq.work_id
+		) acq
+		inner join sys_work w on w.work_id = acq.work_id and w.is_deleted = 0
 		left join sys_user u on u.user_id = w.author_id
 		left join sys_bookshelf_record r on r.user_id = #{userId} and r.work_id = w.work_id
 		left join sys_work_chapter ch on ch.chapter_id = r.last_read_chapter_id
-		left join (
-			select o.work_id,
-			       max(coalesce(o.complete_time, o.pay_time, o.created_at)) as acquire_time
-			from sys_order o
-			where o.buyer_id = #{userId}
-			  and o.status = 'completed'
-			group by o.work_id
-		) o on o.work_id = w.work_id
-		left join (
-			select a.work_id, max(a.start_date) as acquire_time
-			from sys_copyright_authorization a
-			where a.licensee_id = #{userId}
-			  and a.status = 'active'
-			  and a.start_date &lt;= curdate()
-			  and (a.end_date is null or a.end_date &gt;= curdate())
-			group by a.work_id
-		) a on a.work_id = w.work_id
-		where (o.work_id is not null or a.work_id is not null)
-		  and w.is_deleted = 0
-		order by coalesce(o.acquire_time, a.acquire_time) desc, w.work_id desc
+		order by acq.acquire_time desc, w.work_id desc
 	</select>
 
 	<!--

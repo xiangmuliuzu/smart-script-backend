@@ -11,8 +11,8 @@
           (SELECT COUNT(*) FROM sys_work WHERE is_deleted = 0 AND status = 'pending') AS pendingWorks,
           (SELECT COUNT(*) FROM sys_work WHERE is_deleted = 0 AND status = 'on_shelf') AS onShelfWorks,
           (SELECT COUNT(*) FROM sys_work WHERE is_deleted = 0 AND status = 'approved') AS approvedWorks,
-          (SELECT COUNT(*) FROM sys_user WHERE DATE(create_time) = CURDATE()) AS todayNewUsers,
-          (SELECT COUNT(*) FROM sys_work WHERE DATE(created_at) = CURDATE()) AS todayNewWorks
+          (SELECT COUNT(*) FROM sys_user WHERE create_time &gt;= CURDATE() AND create_time &lt; DATE_ADD(CURDATE(), INTERVAL 1 DAY)) AS todayNewUsers,
+          (SELECT COUNT(*) FROM sys_work WHERE created_at &gt;= CURDATE() AND created_at &lt; DATE_ADD(CURDATE(), INTERVAL 1 DAY)) AS todayNewWorks
     </select>
 
     <!-- 近N天趋势：用户与作品按日新增 -->
@@ -32,10 +32,14 @@
           WHERE n &lt; #{days}
         ) t
         LEFT JOIN (
-          SELECT DATE(create_time) d, COUNT(*) cnt FROM sys_user GROUP BY DATE(create_time)
+          SELECT DATE(create_time) d, COUNT(*) cnt FROM sys_user
+          WHERE create_time &gt;= DATE_SUB(CURDATE(), INTERVAL #{days} DAY)
+          GROUP BY DATE(create_time)
         ) u ON u.d = t.d
         LEFT JOIN (
-          SELECT DATE(created_at) d, COUNT(*) cnt FROM sys_work WHERE is_deleted = 0 GROUP BY DATE(created_at)
+          SELECT DATE(created_at) d, COUNT(*) cnt FROM sys_work
+          WHERE is_deleted = 0 AND created_at &gt;= DATE_SUB(CURDATE(), INTERVAL #{days} DAY)
+          GROUP BY DATE(created_at)
         ) w ON w.d = t.d
         ORDER BY t.d ASC
     </select>

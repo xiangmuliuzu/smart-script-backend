@@ -65,6 +65,14 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		where tag_id = #{tagId}
 	</select>
 
+	<select id="selectTagsByIds" resultMap="SysTagResult">
+		<include refid="selectTagVo"/>
+		where tag_id in
+		<foreach item="tagId" collection="tagIds" open="(" separator="," close=")">
+			#{tagId}
+		</foreach>
+	</select>
+
 	<select id="checkTagNameUnique" parameterType="SysTag" resultMap="SysTagResult">
 		<include refid="selectTagVo"/>
 		where tag_name = #{tagName} and channel_id = #{channelId} limit 1

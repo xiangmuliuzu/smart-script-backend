@@ -1,5 +1,6 @@
 package com.smartscript.platform.content.mapper;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import org.apache.ibatis.annotations.Param;
@@ -121,6 +122,16 @@ public interface SysContentWorkMapper
      * @return 作品（AppWorkDto，未上架或已删除返回 null）
      */
     public AppWorkDto selectAppWorkById(Long workId);
+
+    /**
+     * 批量按作品ID查询书城可见作品列表条目（用于资源位合成，避免循环调用 5-SQL getWork）。
+     */
+    public List<AppWorkDto> selectAppWorkByIds(@Param("workIds") Collection<Long> workIds);
+
+    /**
+     * 批量按作品ID查询轻量摘要（work_id / title / summary / cover），供版权申请列表等批量回填。
+     */
+    public List<SysWork> selectWorkSummariesByIds(@Param("workIds") Collection<Long> workIds);
 
     /**
      * 书城榜单（App 侧只读，接口文档 2.7.7「作品排行榜（4种排序）」）

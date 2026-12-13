@@ -8,7 +8,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.Collections;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -222,6 +225,32 @@ public class ProfileFileController
      */
     private static final long THUMB_MAX_SOURCE_PIXELS = 50_000_000L;
 
+    /** 记录无需缩略（本来就在上限内或无法解码）的缓存上限，避免每次请求重复打开文件头。 */
+    private static final int NO_THUMB_CACHE_MAX_SIZE = 4096;
+
+    private static final Map<String, Boolean> NO_THUMB_CACHE = Collections.synchronizedMap(
+            new LinkedHashMap<String, Boolean>(256, 0.75f, true)
+            {
+                private static final long serialVersionUID = 1L;
+
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest)
+                {
+                    return size() > NO_THUMB_CACHE_MAX_SIZE;
+                }
+            });
+
+    /** 分段锁：避免同一张未缓存图片的并发请求同时解码与重编码。 */
+    private static final Object[] THUMB_LOCKS = new Object[128];
+
+    static
+    {
+        for (int i = 0; i < THUMB_LOCKS.length; i++)
+        {
+            THUMB_LOCKS[i] = new Object();
+        }
+    }
+
     /**
      * 缩略图：首次按需生成并落盘，后续直接复用同一文件。
      *
@@ -237,39 +266,59 @@ public class ProfileFileController
         {
             return null;
         }
+        long sourceModified = source.lastModified();
+        String cacheKey = relativePath + ":" + sourceModified + ":" + MAX_SERVE_EDGE;
+        if (Boolean.TRUE.equals(NO_THUMB_CACHE.get(cacheKey)))
+        {
+            return null;
+        }
         File target = new File(new File(RuoYiConfig.getProfile(), THUMB_DIR),
                 relativePath.replace('/', File.separatorChar) + ".w" + MAX_SERVE_EDGE + ".jpg");
         // 原图被重新上传覆盖（同路径不同内容）时按修改时间失效，避免发出过期缩略图
-        if (target.isFile() && target.lastModified() >= source.lastModified())
+        if (target.isFile() && target.lastModified() >= sourceModified)
         {
             return target;
         }
-        File parent = target.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs())
+        Object lock = THUMB_LOCKS[Math.floorMod(cacheKey.hashCode(), THUMB_LOCKS.length)];
+        synchronized (lock)
         {
-            return null;
-        }
-        File temp = new File(parent, target.getName() + "." + Thread.currentThread().getId() + ".tmp");
-        try
-        {
-            if (!writeThumbnail(source, temp, MAX_SERVE_EDGE))
+            if (Boolean.TRUE.equals(NO_THUMB_CACHE.get(cacheKey)))
             {
                 return null;
             }
-            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            target.setLastModified(source.lastModified());
-            return target;
-        }
-        catch (IOException e)
-        {
-            log.warn("生成缩略图失败: {}", source.getName());
-            return null;
-        }
-        finally
-        {
-            if (temp.exists() && !temp.delete())
+            if (target.isFile() && target.lastModified() >= sourceModified)
             {
-                log.debug("临时缩略图清理失败: {}", temp.getName());
+                return target;
+            }
+            File parent = target.getParentFile();
+            if (parent != null && !parent.exists() && !parent.mkdirs())
+            {
+                return null;
+            }
+            File temp = new File(parent, target.getName() + "." + Thread.currentThread().getId() + ".tmp");
+            try
+            {
+                if (!writeThumbnail(source, temp, MAX_SERVE_EDGE))
+                {
+                    NO_THUMB_CACHE.put(cacheKey, Boolean.TRUE);
+                    return null;
+                }
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                target.setLastModified(sourceModified);
+                return target;
+            }
+            catch (IOException e)
+            {
+                log.warn("生成缩略图失败: {}", source.getName());
+                NO_THUMB_CACHE.put(cacheKey, Boolean.TRUE);
+                return null;
+            }
+            finally
+            {
+                if (temp.exists() && !temp.delete())
+                {
+                    log.debug("临时缩略图清理失败: {}", temp.getName());
+                }
             }
         }
     }
@@ -301,8 +350,18 @@ public class ProfileFileController
             try
             {
                 reader.setInput(imageIn, true, true);
-                // 先只取尺寸：超大图不解码，避免一张图吃掉整块堆
-                if ((long) reader.getWidth(0) * reader.getHeight(0) > THUMB_MAX_SOURCE_PIXELS)
+                // 先只取尺寸：超大图不解码，避免一张图吃掉整块堆；本来就在上限内的图也直接跳过完整解码
+                int srcWidth = reader.getWidth(0);
+                int srcHeight = reader.getHeight(0);
+                if (srcWidth <= 0 || srcHeight <= 0)
+                {
+                    return false;
+                }
+                if ((long) srcWidth * srcHeight > THUMB_MAX_SOURCE_PIXELS)
+                {
+                    return false;
+                }
+                if (Math.max(srcWidth, srcHeight) <= width)
                 {
                     return false;
                 }

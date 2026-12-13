@@ -145,8 +145,7 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
             chapters = chapterMapper.selectChapterListByWorkId(query);
         }
 
-        List<SysWorkReviewRecord> records = reviewRecordMapper.selectByWorkId(workId);
-        SysWorkReviewRecord latest = records.isEmpty() ? null : records.get(0);
+        SysWorkReviewRecord latest = reviewRecordMapper.selectLatestSummaryByWorkId(workId);
 
         Map<String, Object> result = new LinkedHashMap<>();
         // 详情同时返回审核派生状态和独立的上架状态，供 App/PC 区分“审核通过”和“已上架”。
@@ -537,19 +536,34 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
             throw new IllegalArgumentException("标签最多选择 " + MAX_WORK_TAGS + " 个");
         }
         Map<String, Integer> typeCounts = new LinkedHashMap<>();
-        for (Integer tagId : uniqueTagIds)
+        if (!uniqueTagIds.isEmpty())
         {
-            SysTag tag = tagMapper.selectTagById(Long.valueOf(tagId));
-            if (tag == null)
+            List<SysTag> foundTags = tagMapper.selectTagsByIds(uniqueTagIds);
+            Map<Long, SysTag> tagById = new java.util.HashMap<>();
+            if (foundTags != null)
             {
-                throw new IllegalArgumentException("标签不存在或已删除");
+                for (SysTag t : foundTags)
+                {
+                    if (t != null && t.getTagId() != null)
+                    {
+                        tagById.put(t.getTagId(), t);
+                    }
+                }
             }
-            int count = typeCounts.merge(tag.getTagType(), 1, Integer::sum);
-            int max = MAX_TAGS_BY_TYPE.getOrDefault(tag.getTagType(), 0);
-            if (count > max)
+            for (Integer tagId : uniqueTagIds)
             {
-                throw new IllegalArgumentException(TAG_TYPE_NAMES.getOrDefault(tag.getTagType(), tag.getTagType())
-                        + "最多选择 " + max + " 个");
+                SysTag tag = tagById.get(Long.valueOf(tagId));
+                if (tag == null)
+                {
+                    throw new IllegalArgumentException("标签不存在或已删除");
+                }
+                int count = typeCounts.merge(tag.getTagType(), 1, Integer::sum);
+                int max = MAX_TAGS_BY_TYPE.getOrDefault(tag.getTagType(), 0);
+                if (count > max)
+                {
+                    throw new IllegalArgumentException(TAG_TYPE_NAMES.getOrDefault(tag.getTagType(), tag.getTagType())
+                            + "最多选择 " + max + " 个");
+                }
             }
         }
         tagMapper.deleteWorkTagByWorkId(workId);
@@ -676,21 +690,7 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
      */
     private SysWorkChapter findChapterByNo(Long workId, int chapterNo)
     {
-        SysWorkChapter query = new SysWorkChapter();
-        query.setWorkId(workId);
-        List<SysWorkChapter> chapters = chapterMapper.selectChapterListByWorkId(query);
-        if (chapters == null)
-        {
-            return null;
-        }
-        for (SysWorkChapter item : chapters)
-        {
-            if (item.getChapterNo() != null && item.getChapterNo() == chapterNo)
-            {
-                return chapterMapper.selectChapterDetail(item.getChapterId());
-            }
-        }
-        return null;
+        return chapterMapper.selectChapterByNo(workId, chapterNo);
     }
 
     @Override
@@ -1220,12 +1220,12 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
     /** 校验作品可编辑：仅「审核中」锁定，其余状态（含审核通过）均允许编辑 */
     private void requireEditable(Long workId, Long userId)
     {
-        List<SysWorkReviewRecord> records = reviewRecordMapper.selectByWorkId(workId);
-        if (records.isEmpty())
+        SysWorkReviewRecord latest = reviewRecordMapper.selectLatestSummaryByWorkId(workId);
+        if (latest == null)
         {
             return;
         }
-        if (WorkStatusDeriver.isReviewing(records.get(0).getStatus()))
+        if (WorkStatusDeriver.isReviewing(latest.getStatus()))
         {
             throw new IllegalStateException("作品正在审核中，不允许编辑");
         }
@@ -1301,8 +1301,8 @@ public class AppUserWorkServiceImpl implements IAppUserWorkService
             {
                 throw new IllegalStateException("作品因违规被平台下架，请修改后重新提交审核");
             }
-            List<SysWorkReviewRecord> records = reviewRecordMapper.selectByWorkId(workId);
-            String latest = records.isEmpty() ? null : records.get(0).getStatus();
+            SysWorkReviewRecord latestRecord = reviewRecordMapper.selectLatestSummaryByWorkId(workId);
+            String latest = latestRecord == null ? null : latestRecord.getStatus();
             if (!WorkStatusDeriver.APPROVED.equals(latest))
             {
                 throw new IllegalStateException("作品尚未通过审核，不能上架");

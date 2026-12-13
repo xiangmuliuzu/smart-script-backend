@@ -99,12 +99,34 @@ public class GalleryAdminController extends BaseController
         args.add(pageSize);
         args.add(((long) pageNum - 1) * pageSize);
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT id,name,type,style,image_url AS imageUrl,create_by AS createBy,create_time AS createTime,update_by AS updateBy,update_time AS updateTime,recordKind" + source + " ORDER BY create_time DESC,id DESC,recordKind DESC LIMIT ? OFFSET ?", args.toArray());
+        List<Object> groupIds = new ArrayList<>();
+        for (Map<String, Object> row : rows)
+        {
+            if ("group".equals(row.get("recordKind")) && row.get("id") != null)
+            {
+                groupIds.add(row.get("id"));
+            }
+        }
+        Map<Long, Map<String, Object>> viewsByGroup = new java.util.HashMap<>();
+        if (!groupIds.isEmpty())
+        {
+            String placeholders = String.join(",", java.util.Collections.nCopies(groupIds.size(), "?"));
+            jdbc.query("SELECT group_id, angle, image_url FROM sys_gallery_group_view WHERE group_id IN (" + placeholders + ")",
+                    rs -> {
+                        long gid = rs.getLong("group_id");
+                        viewsByGroup.computeIfAbsent(gid, k -> new java.util.LinkedHashMap<>())
+                                .put(rs.getString("angle"), rs.getString("image_url"));
+                    },
+                    groupIds.toArray());
+        }
         for (Map<String, Object> row : rows)
         {
             if ("group".equals(row.get("recordKind")))
             {
-                Map<String, Object> views = new java.util.LinkedHashMap<>();
-                jdbc.query("SELECT angle,image_url FROM sys_gallery_group_view WHERE group_id=?", rs -> { views.put(rs.getString("angle"), rs.getString("image_url")); }, row.get("id"));
+                Object idObj = row.get("id");
+                Map<String, Object> views = idObj instanceof Number
+                        ? viewsByGroup.getOrDefault(((Number) idObj).longValue(), new java.util.LinkedHashMap<>())
+                        : new java.util.LinkedHashMap<>();
                 row.put("views", views);
             }
         }

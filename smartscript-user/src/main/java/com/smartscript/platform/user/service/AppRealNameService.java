@@ -2,6 +2,7 @@ package com.smartscript.platform.user.service;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,6 +13,7 @@ import com.smartscript.platform.user.dto.RealNameSubmitRequest;
 import com.smartscript.platform.user.exception.AppAuthException;
 import com.smartscript.platform.user.integration.AliyunRealNameVerifier;
 import com.smartscript.platform.user.mapper.AppUserCenterMapper;
+import com.smartscript.platform.user.security.AppRuoYiSessionService;
 import com.smartscript.platform.user.util.AppMasks;
 
 /**
@@ -52,6 +54,9 @@ public class AppRealNameService
     private final AppUserCenterMapper centerMapper;
     private final AliyunRealNameVerifier verifier;
     private final RealNameMaterialStorage materialStorage;
+
+    @Autowired(required = false)
+    private AppRuoYiSessionService sessionService;
 
     public AppRealNameService(AppUserCenterMapper centerMapper, AliyunRealNameVerifier verifier, RealNameMaterialStorage materialStorage)
     {
@@ -139,6 +144,10 @@ public class AppRealNameService
         record.setMaterialBackRef(materialStorage.save(userId, backBytes));
         record.setPendingRealName(realName);
         centerMapper.insertRealName(record);
+        if (sessionService != null)
+        {
+            sessionService.evictIdentityCache(userId);
+        }
         return getStatus(userId);
     }
 

@@ -7,6 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.smartscript.platform.user.constant.AppAdminConstants;
@@ -17,6 +18,7 @@ import com.smartscript.platform.user.domain.admin.AppUserSummary;
 import com.smartscript.platform.user.domain.admin.GrantableRole;
 import com.smartscript.platform.user.exception.AppAdminException;
 import com.smartscript.platform.user.mapper.AppUserAdminMapper;
+import com.smartscript.platform.user.security.AppRuoYiSessionService;
 
 /**
  * A4 App 用户管理（契约 §5.1）。
@@ -35,6 +37,9 @@ public class AppUserAdminService
 {
     private final AppUserAdminMapper mapper;
     private final AppSessionRevocationService revocationService;
+
+    @Autowired(required = false)
+    private AppRuoYiSessionService sessionService;
 
     /**
      * 排序字段白名单：客户端只能传这些逻辑名，映射到固定的物理列。
@@ -143,7 +148,11 @@ public class AppUserAdminService
             throw AppAdminException.conflict(AppAdminErrorCodes.STATE_CONFLICT);
         }
 
-        // 禁用后旧会话必须立即失效；启用不产生新会话，无需吊销
+        // 禁用后旧会话必须立即失效；启用不产生新会话，无需吊销，但仍需清理身份缓存快照
+        if (sessionService != null)
+        {
+            sessionService.evictIdentityCache(userId);
+        }
         if (AppAdminConstants.STATUS_DISABLED.equals(targetStatus))
         {
             revocationService.revokeAllForUser(userId, "A4 admin disabled account");

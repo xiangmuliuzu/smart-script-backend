@@ -147,20 +147,48 @@ public class AppBookstoreServiceImpl implements IAppBookstoreService
     @Override
     public List<SysBanner> listBanners(String position)
     {
-        SysBanner query = new SysBanner();
-        query.setPosition(position);
-        List<SysBanner> rows = bannerMapper.selectAppBannerList(query);
-
         if (!"home_top".equals(position))
         {
-            return rows;
+            SysBanner query = new SysBanner();
+            query.setPosition(position);
+            return bannerMapper.selectAppBannerList(query);
         }
 
         // 首页轮播完全由推广申请派生：同位次锁定单优先，其次是运营兜底单（exclusive=0）。
         // 旧 sys_banner 兜底素材已随 Banner 管理页下线清理，不再读取。上下线完全由时间窗决定。
         Map<Integer, SysBanner> bySortOrder = new TreeMap<>();
         int maxSlotNo = maxSlotNo("banner");
-        for (SysPromotionApplication app : promotionApplicationMapper.selectActiveBannerApplications(new Date()))
+        List<SysPromotionApplication> apps = promotionApplicationMapper.selectActiveBannerApplications(new Date());
+        List<Long> fallbackBannerIds = new ArrayList<>();
+        for (SysPromotionApplication app : apps)
+        {
+            if (app.getSlotNo() == null || app.getSlotNo() < 1
+                    || (maxSlotNo > 0 && app.getSlotNo() > maxSlotNo))
+            {
+                continue;
+            }
+            String material = app.getMaterialUrl();
+            if ((material == null || material.trim().isEmpty()) && app.getBannerId() != null)
+            {
+                fallbackBannerIds.add(app.getBannerId());
+            }
+        }
+        Map<Long, String> fallbackBannerImages = new HashMap<>();
+        if (!fallbackBannerIds.isEmpty())
+        {
+            List<SysBanner> boundBanners = bannerMapper.selectBannersByIds(fallbackBannerIds);
+            if (boundBanners != null)
+            {
+                for (SysBanner bound : boundBanners)
+                {
+                    if (bound != null && bound.getBannerId() != null)
+                    {
+                        fallbackBannerImages.put(bound.getBannerId(), bound.getImageUrl());
+                    }
+                }
+            }
+        }
+        for (SysPromotionApplication app : apps)
         {
             if (app.getSlotNo() == null || app.getSlotNo() < 1
                     || (maxSlotNo > 0 && app.getSlotNo() > maxSlotNo))
@@ -170,7 +198,7 @@ public class AppBookstoreServiceImpl implements IAppBookstoreService
             SysBanner banner = new SysBanner();
             banner.setBannerId(app.getBannerId() != null ? app.getBannerId() : app.getApplyId());
             banner.setTitle(app.getWorkTitle());
-            banner.setImageUrl(resolvePromotionMaterial(app));
+            banner.setImageUrl(resolvePromotionMaterial(app, fallbackBannerImages));
             if (banner.getImageUrl() == null)
             {
                 continue;
@@ -204,8 +232,8 @@ public class AppBookstoreServiceImpl implements IAppBookstoreService
         return max;
     }
 
-    /** 推广申请素材：优先作者提交的素材，其次回退到管理员绑定的运营 Banner */
-    private String resolvePromotionMaterial(SysPromotionApplication app)
+    /** 推广申请素材：优先作者提交的素材，其次回退到批量查出的运营 Banner */
+    private String resolvePromotionMaterial(SysPromotionApplication app, Map<Long, String> fallbackBannerImages)
     {
         String material = app.getMaterialUrl();
         if (material != null && !material.trim().isEmpty())
@@ -214,8 +242,7 @@ public class AppBookstoreServiceImpl implements IAppBookstoreService
         }
         if (app.getBannerId() != null)
         {
-            SysBanner bound = bannerMapper.selectBannerById(app.getBannerId());
-            return bound == null ? null : bound.getImageUrl();
+            return fallbackBannerImages.get(app.getBannerId());
         }
         return null;
     }
@@ -349,16 +376,43 @@ public class AppBookstoreServiceImpl implements IAppBookstoreService
             return AppPageResult.of(slotCount, new ArrayList<>());
         }
 
+        List<SysPromotionApplication> activeApps = promotionApplicationMapper.selectActiveSlotApplications(slotType, new Date());
+        List<Long> promoWorkIds = new ArrayList<>();
+        Set<Long> seenPromoIds = new HashSet<>();
+        for (SysPromotionApplication app : activeApps)
+        {
+            if (app.getSlotNo() != null && app.getWorkId() != null && seenPromoIds.add(app.getWorkId()))
+            {
+                promoWorkIds.add(app.getWorkId());
+            }
+        }
+        Map<Long, AppWorkDto> promoWorksById = new HashMap<>();
+        if (!promoWorkIds.isEmpty())
+        {
+            List<AppWorkDto> promoWorks = workMapper.selectAppWorkByIds(promoWorkIds);
+            if (promoWorks != null && !promoWorks.isEmpty())
+            {
+                fillTags(promoWorks);
+                for (AppWorkDto w : promoWorks)
+                {
+                    if (w != null && w.getWorkId() != null)
+                    {
+                        promoWorksById.put(w.getWorkId(), w);
+                    }
+                }
+            }
+        }
+
         Map<Integer, AppWorkDto> paidBySlot = new HashMap<>();
         Set<Long> usedWorkIds = new HashSet<>();
-        for (SysPromotionApplication app : promotionApplicationMapper.selectActiveSlotApplications(slotType, new Date()))
+        for (SysPromotionApplication app : activeApps)
         {
             Integer slotNo = app.getSlotNo();
             if (slotNo == null || paidBySlot.containsKey(slotNo))
             {
                 continue;
             }
-            AppWorkDto paid = getWork(app.getWorkId());
+            AppWorkDto paid = app.getWorkId() == null ? null : promoWorksById.get(app.getWorkId());
             if (paid == null || usedWorkIds.contains(paid.getWorkId()))
             {
                 // 作品下架或同一作品重复占位，按空位处理
@@ -398,6 +452,16 @@ public class AppBookstoreServiceImpl implements IAppBookstoreService
             }
         }
         return AppPageResult.of(result.size(), result);
+    }
+
+    @Override
+    public AppWorkDto getWorkBasic(Long workId)
+    {
+        if (workId == null)
+        {
+            return null;
+        }
+        return workMapper.selectAppWorkById(workId);
     }
 
     @Override
@@ -510,8 +574,8 @@ public class AppBookstoreServiceImpl implements IAppBookstoreService
         {
             return null;
         }
-        // 作品可见性统一走 getWork（未上架/已删除返回 null），避免各处自拼条件
-        AppWorkDto work = getWork(chapter.getWorkId());
+        // 作品可见性统一走轻量 getWorkBasic（未上架/已删除返回 null），避免无谓查标签/人物/定价档位
+        AppWorkDto work = getWorkBasic(chapter.getWorkId());
         if (work == null)
         {
             return null;
@@ -660,7 +724,8 @@ public class AppBookstoreServiceImpl implements IAppBookstoreService
         List<AppChapterDto> list = new ArrayList<>(rows.size());
         for (SysWorkChapter row : rows)
         {
-            list.add(toChapterDto(row, unlocked || isChapterReadable(work, row)));
+            list.add(toChapterDto(row, unlocked
+                    || ChapterTrialAccess.isOpen(row, work.getPreviewEnabled(), work.getPreviewEpisodes())));
         }
         return list;
     }

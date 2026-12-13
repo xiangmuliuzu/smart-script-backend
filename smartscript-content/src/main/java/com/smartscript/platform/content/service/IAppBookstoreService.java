@@ -72,6 +72,18 @@ public interface IAppBookstoreService
     public AppWorkDto getWork(Long workId);
 
     /**
+     * 轻量书城作品基础信息（仅单条 sys_work 可见性校验与基础列，不查标签/人物/定价档位/免费章数）。
+     * 供章节目录、章节正文、免费试读、联系方式、公开视频、订阅校验等无需详情聚合字段的入口复用。
+     *
+     * @param workId 作品ID
+     * @return 作品基础信息（未上架/已删除/不存在返回 null）
+     */
+    public default AppWorkDto getWorkBasic(Long workId)
+    {
+        return getWork(workId);
+    }
+
+    /**
      * 书城作品详情（浏览一次）
      *
      * 与 {@link #getWork} 的唯一区别：本方法服务于「作品详情」入口，每次访问把作品浏览量 +1

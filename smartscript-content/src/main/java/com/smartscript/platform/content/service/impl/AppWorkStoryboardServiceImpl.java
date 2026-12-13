@@ -59,17 +59,40 @@ public class AppWorkStoryboardServiceImpl implements IAppWorkStoryboardService
     public List<AppStoryboardDto> list(Long userId, Long workId, boolean includeContent,
             Long chapterId, Long storyboardId)
     {
+        if (userId == null)
+        {
+            var appWork = workMapper.selectAppWorkById(workId);
+            if (appWork == null)
+            {
+                return List.of();
+            }
+            SysWork workMeta = new SysWork();
+            workMeta.setWorkId(appWork.getWorkId());
+            workMeta.setPreviewEnabled(appWork.getPreviewEnabled());
+            workMeta.setPreviewEpisodes(appWork.getPreviewEpisodes());
+            var rows = storyboardMapper.selectForWork(workId, false, includeContent, chapterId, storyboardId);
+            return toDtos(rows, false, false, workMeta, chapterId != null || storyboardId != null);
+        }
+
         SysWork work = workMapper.selectWorkById(workId);
         if (work == null)
         {
             return List.of();
         }
 
-        boolean owner = userId != null && userId.equals(work.getAuthorId());
-        // 作品详情本身只对已上架作品公开；分镜目录沿用同一可见性口径。
-        if (!owner && workMapper.selectAppWorkById(workId) == null)
+        boolean owner = userId.equals(work.getAuthorId());
+        // 作品详情本身只对已上架且审核通过作品公开；分镜目录沿用同一可见性口径（复用本次 work + 最新审核摘要，避免二次查 sys_work）。
+        if (!owner)
         {
-            return List.of();
+            if (!WorkStatusDeriver.ON_SHELF.equals(work.getStatus()))
+            {
+                return List.of();
+            }
+            SysWorkReviewRecord latest = reviewRecordMapper.selectLatestSummaryByWorkId(workId);
+            if (latest == null || !WorkStatusDeriver.APPROVED.equals(latest.getStatus()))
+            {
+                return List.of();
+            }
         }
 
         boolean authorized = owner || isWorkAuthorized(workId, userId);
@@ -80,8 +103,7 @@ public class AppWorkStoryboardServiceImpl implements IAppWorkStoryboardService
     @Override
     public int countPublic(Long workId)
     {
-        SysWork work = workMapper.selectWorkById(workId);
-        if (work == null || workMapper.selectAppWorkById(workId) == null)
+        if (workMapper.selectAppWorkById(workId) == null)
         {
             return 0;
         }
@@ -95,26 +117,34 @@ public class AppWorkStoryboardServiceImpl implements IAppWorkStoryboardService
         {
             return List.of();
         }
-        Map<Long, SysWorkChapter> chapters = new HashMap<>();
-        if (singleChapter)
+        // selectForWork 已 INNER JOIN sys_work_chapter 并带出 chapter_no / chapter_meta_title / chapter_status / chapter_is_free，
+        // 优先直接使用联表字段，跳过多余的 chapterMapper 查询；若测试构造的裸对象未带联表字段则回退查表。
+        boolean hasJoinedMeta = rows.stream()
+                .allMatch(row -> row.getChapterNo() != null || row.getChapterStatus() != null);
+        Map<Long, SysWorkChapter> chapters = null;
+        if (!hasJoinedMeta)
         {
-            SysWorkChapter chapter = chapterMapper.selectChapterMeta(rows.get(0).getChapterId());
-            if (chapter != null) chapters.put(chapter.getChapterId(), chapter);
-        }
-        else
-        {
-            SysWorkChapter query = new SysWorkChapter();
-            query.setWorkId(work.getWorkId());
-            if (!owner) query.setStatus("0");
-            for (SysWorkChapter chapter : chapterMapper.selectChapterListByWorkId(query))
+            chapters = new HashMap<>();
+            if (singleChapter)
             {
-                chapters.put(chapter.getChapterId(), chapter);
+                SysWorkChapter chapter = chapterMapper.selectChapterMeta(rows.get(0).getChapterId());
+                if (chapter != null) chapters.put(chapter.getChapterId(), chapter);
+            }
+            else
+            {
+                SysWorkChapter query = new SysWorkChapter();
+                query.setWorkId(work.getWorkId());
+                if (!owner) query.setStatus("0");
+                for (SysWorkChapter chapter : chapterMapper.selectChapterListByWorkId(query))
+                {
+                    chapters.put(chapter.getChapterId(), chapter);
+                }
             }
         }
         List<AppStoryboardDto> result = new java.util.ArrayList<>(rows.size());
         for (SysWorkStoryboard row : rows)
         {
-            SysWorkChapter chapter = chapters.get(row.getChapterId());
+            SysWorkChapter chapter = hasJoinedMeta ? chapterFromJoinedRow(row) : chapters.get(row.getChapterId());
             if (chapter == null || (!owner && !WorkStatusDeriver.isChapterReaderVisible(chapter.getStatus())))
             {
                 continue;
@@ -123,6 +153,18 @@ public class AppWorkStoryboardServiceImpl implements IAppWorkStoryboardService
             result.add(toDto(row, chapter, fullAccess || trialEnabled, trialEnabled, owner));
         }
         return result;
+    }
+
+    private static SysWorkChapter chapterFromJoinedRow(SysWorkStoryboard row)
+    {
+        SysWorkChapter chapter = new SysWorkChapter();
+        chapter.setChapterId(row.getChapterId());
+        chapter.setWorkId(row.getWorkId());
+        chapter.setChapterNo(row.getChapterNo());
+        chapter.setChapterTitle(row.getChapterMetaTitle() != null ? row.getChapterMetaTitle() : row.getChapterTitle());
+        chapter.setStatus(row.getChapterStatus());
+        chapter.setIsFree(row.getChapterIsFree());
+        return chapter;
     }
 
     private AppStoryboardDto toDto(SysWorkStoryboard row, SysWorkChapter chapter,
@@ -369,8 +411,8 @@ public class AppWorkStoryboardServiceImpl implements IAppWorkStoryboardService
 
     private void requireEditable(Long workId)
     {
-        List<SysWorkReviewRecord> records = reviewRecordMapper.selectByWorkId(workId);
-        if (!records.isEmpty() && WorkStatusDeriver.isReviewing(records.get(0).getStatus()))
+        SysWorkReviewRecord latest = reviewRecordMapper.selectLatestSummaryByWorkId(workId);
+        if (latest != null && WorkStatusDeriver.isReviewing(latest.getStatus()))
         {
             throw new IllegalStateException("作品正在审核中，不允许保存分镜");
         }

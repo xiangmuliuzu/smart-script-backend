@@ -29,13 +29,19 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="updateBy" column="update_by"/>
         <result property="updateTime" column="update_time"/>
         <result property="remark" column="remark"/>
+        <result property="chapterNo" column="chapter_no"/>
+        <result property="chapterMetaTitle" column="chapter_meta_title"/>
+        <result property="chapterStatus" column="chapter_status"/>
+        <result property="chapterIsFree" column="chapter_is_free"/>
     </resultMap>
 
     <select id="selectForWork" resultMap="SysWorkStoryboardResult">
         select s.storyboard_id, s.work_id, s.chapter_id, s.chapter_title, s.word_count,
                s.source, s.status, s.reviewer_id, s.review_time, s.reject_reason,
                s.ai_risk_level, s.ai_start_time, s.ai_end_time,
-               s.create_by, s.create_time, s.update_by, s.update_time, s.remark
+               s.create_by, s.create_time, s.update_by, s.update_time, s.remark,
+               c.chapter_no, c.chapter_title as chapter_meta_title,
+               c.status as chapter_status, c.is_free as chapter_is_free
         <if test="includeContent">, s.content, s.ai_result, s.ai_sensitive_words</if>
         from sys_work_storyboard s
         inner join sys_work_chapter c on c.chapter_id = s.chapter_id and c.work_id = s.work_id

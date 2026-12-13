@@ -1,11 +1,19 @@
 package com.smartscript.platform.user.security;
 
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import com.alibaba.fastjson2.JSON;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.core.domain.model.LoginUser;
+import com.ruoyi.common.core.redis.RedisCache;
 import com.ruoyi.framework.security.context.AuthenticationContextHolder;
 import com.ruoyi.framework.web.service.LoginSessionRegistry;
 import com.ruoyi.framework.web.service.SysLoginService;
@@ -22,16 +30,29 @@ import com.smartscript.platform.user.util.AppHashes;
 public class AppRuoYiSessionService
 {
     public static final String DOMAIN = "app";
+    static final String IDENTITY_CACHE_KEY_PREFIX = "app:identity:v1:";
+    static final int IDENTITY_CACHE_TTL_SECONDS = 60;
+    private static final Logger log = LoggerFactory.getLogger(AppRuoYiSessionService.class);
     private final TokenService tokenService;
     private final AuthenticationManager authenticationManager;
     private final SysLoginService loginService;
     private final AppUserMapper userMapper;
     private final LoginSessionRegistry loginSessionRegistry;
     private final AppAuthProperties properties;
+    private final RedisCache redisCache;
 
     public AppRuoYiSessionService(TokenService tokenService, AuthenticationManager authenticationManager,
             SysLoginService loginService, AppUserMapper userMapper,
             LoginSessionRegistry loginSessionRegistry, AppAuthProperties properties)
+    {
+        this(tokenService, authenticationManager, loginService, userMapper, loginSessionRegistry, properties, null);
+    }
+
+    @Autowired
+    public AppRuoYiSessionService(TokenService tokenService, AuthenticationManager authenticationManager,
+            SysLoginService loginService, AppUserMapper userMapper,
+            LoginSessionRegistry loginSessionRegistry, AppAuthProperties properties,
+            @Autowired(required = false) RedisCache redisCache)
     {
         this.tokenService = tokenService;
         this.authenticationManager = authenticationManager;
@@ -39,6 +60,7 @@ public class AppRuoYiSessionService
         this.userMapper = userMapper;
         this.loginSessionRegistry = loginSessionRegistry;
         this.properties = properties;
+        this.redisCache = redisCache;
     }
 
     public void authenticate(AppUserRecord user, String password, String code, String uuid)
@@ -126,13 +148,160 @@ public class AppRuoYiSessionService
         {
             throw new AppAuthException(AppAuthErrorCodes.DOMAIN_OR_PERMISSION, 403, "暂无权限执行此操作");
         }
-        AppUserRecord user = userMapper.selectById(session.getUserId());
-        requireAppAccount(user);
+        Long userId = session.getUserId();
+        CachedIdentitySnapshot snapshot = readIdentityCache(userId);
+        if (snapshot == null)
+        {
+            AppUserRecord user = userMapper.selectById(userId);
+            requireAppAccount(user);
+            String realNameStatus = userMapper.selectRealNameStatus(user.getUserId());
+            snapshot = CachedIdentitySnapshot.from(user, realNameStatus);
+            writeIdentityCache(userId, snapshot);
+        }
+        else
+        {
+            requireUsableSnapshot(snapshot);
+        }
         tokenService.verifyToken(session);
-        String realNameStatus = userMapper.selectRealNameStatus(user.getUserId());
-        return new AppIdentityContext(user.getUserId(), user.getUserType(), user.getStatus(),
-                AppHashes.maskPhone(user.getPhonenumber()), user.getNickName(), user.getAvatar(),
-                realNameStatus == null ? "NOT_SUBMITTED" : realNameStatus, null, session.getToken(), null);
+        return new AppIdentityContext(userId, snapshot.getUserType(), snapshot.getStatus(),
+                snapshot.getPhoneMasked(), snapshot.getNickName(), snapshot.getAvatar(),
+                snapshot.getRealNameStatus(), null, session.getToken(), null);
+    }
+
+    /**
+     * 清理指定用户的身份缓存快照；在修改用户状态/角色/资料/手机号/实名状态后调用。
+     * 事务内同时在提交后再删一次，避免并发读在事务提交前把旧值重新写回缓存。
+     */
+    public void evictIdentityCache(Long userId)
+    {
+        if (userId == null || redisCache == null)
+        {
+            return;
+        }
+        deleteIdentityCacheKey(userId);
+        if (TransactionSynchronizationManager.isSynchronizationActive())
+        {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization()
+            {
+                @Override
+                public void afterCommit()
+                {
+                    deleteIdentityCacheKey(userId);
+                }
+            });
+        }
+    }
+
+    private void deleteIdentityCacheKey(Long userId)
+    {
+        try
+        {
+            redisCache.deleteObject(identityCacheKey(userId));
+        }
+        catch (RuntimeException e)
+        {
+            log.warn("evict app identity cache failed userId={}: {}", userId, e.getMessage());
+        }
+    }
+
+    private String identityCacheKey(Long userId)
+    {
+        String prefix = properties == null ? null : properties.getRedisKeyPrefix();
+        if (prefix != null && !prefix.isEmpty())
+        {
+            return (prefix.endsWith(":") ? prefix : prefix + ":") + IDENTITY_CACHE_KEY_PREFIX + userId;
+        }
+        return IDENTITY_CACHE_KEY_PREFIX + userId;
+    }
+
+    private CachedIdentitySnapshot readIdentityCache(Long userId)
+    {
+        if (userId == null || redisCache == null)
+        {
+            return null;
+        }
+        try
+        {
+            Object raw = redisCache.getCacheObject(identityCacheKey(userId));
+            if (raw instanceof String json && !json.isEmpty())
+            {
+                return JSON.parseObject(json, CachedIdentitySnapshot.class);
+            }
+        }
+        catch (RuntimeException e)
+        {
+            log.warn("read app identity cache failed userId={}, fallback to db: {}", userId, e.getMessage());
+        }
+        return null;
+    }
+
+    private void writeIdentityCache(Long userId, CachedIdentitySnapshot snapshot)
+    {
+        if (userId == null || redisCache == null || snapshot == null)
+        {
+            return;
+        }
+        try
+        {
+            redisCache.setCacheObject(identityCacheKey(userId), JSON.toJSONString(snapshot),
+                    IDENTITY_CACHE_TTL_SECONDS, TimeUnit.SECONDS);
+        }
+        catch (RuntimeException e)
+        {
+            log.warn("write app identity cache failed userId={}: {}", userId, e.getMessage());
+        }
+    }
+
+    private static void requireUsableSnapshot(CachedIdentitySnapshot snapshot)
+    {
+        if (snapshot == null || !"0".equals(snapshot.getStatus()) || !"0".equals(snapshot.getDelFlag()))
+        {
+            throw new AppAuthException(AppAuthErrorCodes.ACCOUNT_DISABLED, 403, "账号暂时无法使用，请联系客服或管理员");
+        }
+        if (snapshot.getUserType() == null || !Set.of("01", "02", "03").contains(snapshot.getUserType()))
+        {
+            throw new AppAuthException(AppAuthErrorCodes.DOMAIN_OR_PERMISSION, 403, "当前账号无法使用此功能");
+        }
+    }
+
+    /** 缓存在 Redis 中的轻量 App 身份快照（以 JSON 字符串存储，避免 AutoType 白名单限制）。 */
+    public static class CachedIdentitySnapshot
+    {
+        private String userType;
+        private String status;
+        private String delFlag;
+        private String phoneMasked;
+        private String nickName;
+        private String avatar;
+        private String realNameStatus;
+
+        static CachedIdentitySnapshot from(AppUserRecord user, String realNameStatus)
+        {
+            CachedIdentitySnapshot snap = new CachedIdentitySnapshot();
+            snap.userType = user.getUserType();
+            snap.status = user.getStatus();
+            snap.delFlag = user.getDelFlag();
+            snap.phoneMasked = AppHashes.maskPhone(user.getPhonenumber());
+            snap.nickName = user.getNickName();
+            snap.avatar = user.getAvatar();
+            snap.realNameStatus = realNameStatus == null ? "NOT_SUBMITTED" : realNameStatus;
+            return snap;
+        }
+
+        public String getUserType() { return userType; }
+        public void setUserType(String userType) { this.userType = userType; }
+        public String getStatus() { return status; }
+        public void setStatus(String status) { this.status = status; }
+        public String getDelFlag() { return delFlag; }
+        public void setDelFlag(String delFlag) { this.delFlag = delFlag; }
+        public String getPhoneMasked() { return phoneMasked; }
+        public void setPhoneMasked(String phoneMasked) { this.phoneMasked = phoneMasked; }
+        public String getNickName() { return nickName; }
+        public void setNickName(String nickName) { this.nickName = nickName; }
+        public String getAvatar() { return avatar; }
+        public void setAvatar(String avatar) { this.avatar = avatar; }
+        public String getRealNameStatus() { return realNameStatus; }
+        public void setRealNameStatus(String realNameStatus) { this.realNameStatus = realNameStatus; }
     }
 
     private static void requireAppAccount(AppUserRecord user)

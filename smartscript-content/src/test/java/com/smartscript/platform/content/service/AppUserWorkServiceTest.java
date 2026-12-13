@@ -105,7 +105,7 @@ class AppUserWorkServiceTest
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
         when(chapterMapper.selectChapterListWithContentByWorkId(WORK_ID)).thenReturn(List.of());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
 
         Map<String, Object> result = service.getWorkDetail(OWNER, WORK_ID);
 
@@ -136,7 +136,7 @@ class AppUserWorkServiceTest
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
         when(chapterMapper.selectChapterListWithContentByWorkId(WORK_ID)).thenReturn(List.of());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("pending")));
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(recordOf("pending"));
 
         Map<String, Object> result = service.getWorkDetail(OWNER, WORK_ID);
 
@@ -150,7 +150,7 @@ class AppUserWorkServiceTest
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
         when(chapterMapper.selectChapterListWithContentByWorkId(WORK_ID)).thenReturn(List.of());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("ai_reviewing")));
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(recordOf("ai_reviewing"));
 
         Map<String, Object> result = service.getWorkDetail(OWNER, WORK_ID);
 
@@ -163,7 +163,7 @@ class AppUserWorkServiceTest
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
         when(chapterMapper.selectChapterListWithContentByWorkId(WORK_ID)).thenReturn(List.of());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("approved")));
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(recordOf("approved"));
 
         Map<String, Object> result = service.getWorkDetail(OWNER, WORK_ID);
 
@@ -176,7 +176,7 @@ class AppUserWorkServiceTest
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
         when(chapterMapper.selectChapterListWithContentByWorkId(WORK_ID)).thenReturn(List.of());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("revision")));
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(recordOf("revision"));
 
         Map<String, Object> result = service.getWorkDetail(OWNER, WORK_ID);
 
@@ -204,7 +204,7 @@ class AppUserWorkServiceTest
     void updateWorkBaseAllowedInDraft()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
         service.updateWorkBase(OWNER, WORK_ID, "新标题", "新简介", null, null, null, null);
         verify(workMapper).updateWorkBaseInfo(any(SysWork.class));
     }
@@ -214,7 +214,7 @@ class AppUserWorkServiceTest
     void updateWorkBaseValidatesTradeSettings()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
         service.updateWorkBase(OWNER, WORK_ID, "标题", "简介", null, null,
                 new java.math.BigDecimal("123.45"), "non_exclusive");
         verify(workMapper).updateWorkBaseInfo(argThat(work ->
@@ -233,7 +233,7 @@ class AppUserWorkServiceTest
     void updateWorkBasePersistsChannel()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
         when(workMapper.countEnabledChannel(147)).thenReturn(1);
         service.updateWorkBase(OWNER, WORK_ID, "标题", "简介", null, null, null, null, 147);
         verify(workMapper).updateWorkBaseInfo(argThat(work ->
@@ -260,7 +260,7 @@ class AppUserWorkServiceTest
     void updateWorkBaseAllowedInRevision()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("revision")));
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(recordOf("revision"));
         service.updateWorkBase(OWNER, WORK_ID, "新标题", "新简介", null, null, null, null);
         verify(workMapper).updateWorkBaseInfo(any(SysWork.class));
     }
@@ -270,7 +270,7 @@ class AppUserWorkServiceTest
     void updateWorkBaseRejectedInPending()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("pending")));
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(recordOf("pending"));
         assertThrows(IllegalStateException.class,
                 () -> service.updateWorkBase(OWNER, WORK_ID, "新标题", "新简介", null, null, null, null));
         verify(workMapper, never()).updateWorkBaseInfo(any());
@@ -281,7 +281,7 @@ class AppUserWorkServiceTest
     void updateWorkBaseAllowedInApproved()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("approved")));
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(recordOf("approved"));
         service.updateWorkBase(OWNER, WORK_ID, "新标题", "新简介", "/profile/upload/cover.png", null, null, null);
         verify(workMapper).updateWorkBaseInfo(argThat(work -> "/profile/upload/cover.png".equals(work.getCover())));
     }
@@ -291,9 +291,8 @@ class AppUserWorkServiceTest
     void updateWorkBaseReplacesTags()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
-        when(tagMapper.selectTagById(1L)).thenReturn(tagOf(1, "theme"));
-        when(tagMapper.selectTagById(3L)).thenReturn(tagOf(3, "theme"));
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
+        when(tagMapper.selectTagsByIds(any())).thenReturn(List.of(tagOf(1, "theme"), tagOf(3, "theme")));
 
         service.updateWorkBase(OWNER, WORK_ID, "新标题", "新简介", null, List.of(3, 1, 3), null, null);
 
@@ -310,7 +309,7 @@ class AppUserWorkServiceTest
     void updateWorkBaseClearsTags()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
 
         service.updateWorkBase(OWNER, WORK_ID, "新标题", "新简介", null, List.of(), null, null);
 
@@ -325,7 +324,7 @@ class AppUserWorkServiceTest
     void updateWorkBaseSkipsTagsWhenAbsent()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
 
         service.updateWorkBase(OWNER, WORK_ID, "新标题", "新简介", null, null, null, null);
 
@@ -339,7 +338,7 @@ class AppUserWorkServiceTest
     void updateWorkBaseRejectsTooManyTags()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
 
         assertThrows(IllegalArgumentException.class, () -> service.updateWorkBase(
                 OWNER, WORK_ID, "新标题", "新简介", null, List.of(1, 2, 3, 4, 5, 6, 7, 8, 9), null, null));
@@ -352,9 +351,8 @@ class AppUserWorkServiceTest
     void updateWorkBaseRejectsTooManyTagsInDimension()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
-        when(tagMapper.selectTagById(1L)).thenReturn(tagOf(1, "hot"));
-        when(tagMapper.selectTagById(2L)).thenReturn(tagOf(2, "hot"));
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
+        when(tagMapper.selectTagsByIds(any())).thenReturn(List.of(tagOf(1, "hot"), tagOf(2, "hot")));
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> service.updateWorkBase(OWNER, WORK_ID, "新标题", "新简介", null, List.of(1, 2), null, null));
@@ -368,7 +366,7 @@ class AppUserWorkServiceTest
     void addChapterIncrementsChapterNoAndCountsWords()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
         when(chapterMapper.selectMaxChapterNo(WORK_ID)).thenReturn(3);
 
         SysWorkChapter created = service.addChapter(OWNER, WORK_ID, "第四章", "这是第四章内容。Hello world!", null, null);
@@ -383,7 +381,7 @@ class AppUserWorkServiceTest
     void addChapterWithExplicitNoInsertsAtThatNo()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
 
         SysWorkChapter created = service.addChapter(OWNER, WORK_ID, 7, "第七章", "正文", null, null);
 
@@ -397,15 +395,14 @@ class AppUserWorkServiceTest
     void addChapterWithExistingNoRejectsWithoutOverwrite()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
         SysWorkChapter existing = new SysWorkChapter();
         existing.setChapterId(55L);
         existing.setWorkId(WORK_ID);
         existing.setChapterNo(3);
         existing.setChapterTitle("旧第三章");
         existing.setContent("旧正文");
-        when(chapterMapper.selectChapterListByWorkId(any(SysWorkChapter.class))).thenReturn(List.of(existing));
-        when(chapterMapper.selectChapterDetail(55L)).thenReturn(existing);
+        when(chapterMapper.selectChapterByNo(WORK_ID, 3)).thenReturn(existing);
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> service.addChapter(OWNER, WORK_ID, 3, "新第三章", "新正文", null, null));
@@ -421,7 +418,7 @@ class AppUserWorkServiceTest
     void addChapterRejectsNonPositiveNo()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
 
         assertThrows(IllegalArgumentException.class,
                 () -> service.addChapter(OWNER, WORK_ID, 0, "零章", "正文", null, null));
@@ -436,7 +433,7 @@ class AppUserWorkServiceTest
     void addChapterWithoutNoIgnoresEpisodeNoInTitle()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
         when(chapterMapper.selectMaxChapterNo(WORK_ID)).thenReturn(1);
         SysWorkChapter first = new SysWorkChapter();
         first.setChapterId(11L);
@@ -459,14 +456,14 @@ class AppUserWorkServiceTest
     void upsertGeneratedChapterOverwritesSameNo()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
         SysWorkChapter existing = new SysWorkChapter();
         existing.setChapterId(55L);
         existing.setWorkId(WORK_ID);
         existing.setChapterNo(4);
         existing.setChapterTitle("第4集：旧标题");
         existing.setContent("旧正文");
-        when(chapterMapper.selectChapterListByWorkId(any(SysWorkChapter.class))).thenReturn(List.of(existing));
+        when(chapterMapper.selectChapterByNo(WORK_ID, 4)).thenReturn(existing);
         when(chapterMapper.selectChapterDetail(55L)).thenReturn(existing);
 
         service.upsertGeneratedChapter(OWNER, WORK_ID, 4, "第4集：新标题", "新正文", "", "0");
@@ -484,8 +481,8 @@ class AppUserWorkServiceTest
     void upsertGeneratedChapterInsertsWhenMissing()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
-        when(chapterMapper.selectChapterListByWorkId(any(SysWorkChapter.class))).thenReturn(List.of());
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
+        when(chapterMapper.selectChapterByNo(WORK_ID, 4)).thenReturn(null);
 
         service.upsertGeneratedChapter(OWNER, WORK_ID, 4, "第4集：标题", "正文", "", "0");
 
@@ -499,11 +496,11 @@ class AppUserWorkServiceTest
     void upsertGeneratedChapterValidatesNoAndEditableState()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
         assertThrows(IllegalArgumentException.class,
                 () -> service.upsertGeneratedChapter(OWNER, WORK_ID, 0, "标题", "正文", "", "0"));
 
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("pending")));
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(recordOf("pending"));
         assertThrows(IllegalStateException.class,
                 () -> service.upsertGeneratedChapter(OWNER, WORK_ID, 1, "标题", "正文", "", "0"));
         verify(chapterMapper, never()).insertChapter(any());
@@ -524,7 +521,7 @@ class AppUserWorkServiceTest
     void deleteChapterRejectsWrongChapter()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
         SysWorkChapter otherChapter = new SysWorkChapter();
         otherChapter.setChapterId(55L);
         otherChapter.setWorkId(999L);
@@ -707,7 +704,7 @@ class AppUserWorkServiceTest
     void changeShelfStatusOffShelfSuccess()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("approved")));
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(recordOf("approved"));
 
         service.changeShelfStatus(OWNER, WORK_ID, "off_shelf");
 
@@ -719,7 +716,7 @@ class AppUserWorkServiceTest
     void changeShelfStatusOnShelfSuccess()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("approved")));
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(recordOf("approved"));
 
         service.changeShelfStatus(OWNER, WORK_ID, "on_shelf");
 
@@ -741,7 +738,7 @@ class AppUserWorkServiceTest
     void changeShelfStatusOnShelfBlockedWhenNotApproved()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("pending")));
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(recordOf("pending"));
 
         assertThrows(IllegalStateException.class, () -> service.changeShelfStatus(OWNER, WORK_ID, "on_shelf"));
         verify(workMapper, never()).updateWorkStatus(any());
@@ -764,7 +761,7 @@ class AppUserWorkServiceTest
         SysWork work = workOf();
         work.setPrice(null);
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(work);
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("approved")));
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(recordOf("approved"));
 
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> service.changeShelfStatus(OWNER, WORK_ID, "on_shelf"));
@@ -781,7 +778,7 @@ class AppUserWorkServiceTest
         work.setPriceNonExclusive(java.math.BigDecimal.ZERO);
         work.setPriceExclusive(new java.math.BigDecimal("899"));
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(work);
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("approved")));
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(recordOf("approved"));
 
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
                 () -> service.changeShelfStatus(OWNER, WORK_ID, "on_shelf"));
@@ -798,7 +795,7 @@ class AppUserWorkServiceTest
         work.setPriceNonExclusive(new java.math.BigDecimal("499"));
         work.setPriceExclusive(new java.math.BigDecimal("899"));
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(work);
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("approved")));
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(recordOf("approved"));
 
         service.changeShelfStatus(OWNER, WORK_ID, "on_shelf");
 
@@ -810,7 +807,7 @@ class AppUserWorkServiceTest
     void addChapterDefaultsToDraftStatus()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
         when(chapterMapper.selectMaxChapterNo(WORK_ID)).thenReturn(0);
         when(chapterMapper.insertChapter(any(SysWorkChapter.class))).thenReturn(1);
 
@@ -823,7 +820,7 @@ class AppUserWorkServiceTest
     void creatingChapterCannotMakeItTrial()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
         SysWorkChapter created = service.addChapter(OWNER, WORK_ID, "试读章节", "正文", null, "1");
         assertEquals("0", created.getIsFree());
         assertEquals("1", created.getStatus());
@@ -833,7 +830,7 @@ class AppUserWorkServiceTest
     void trialToggleChangesOnlyTheFlagAndRejectsUnapprovedChapter()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("approved")));
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(recordOf("approved"));
         SysWorkChapter chapter = new SysWorkChapter();
         chapter.setChapterId(55L);
         chapter.setWorkId(WORK_ID);
@@ -853,7 +850,7 @@ class AppUserWorkServiceTest
     void trialFlagRejectsInvalidValuesAndUnauthorizedOrReviewingChanges()
     {
         when(workMapper.selectWorkById(WORK_ID)).thenReturn(workOf());
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of());
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(null);
         SysWorkChapter chapter = new SysWorkChapter();
         chapter.setChapterId(55L);
         chapter.setWorkId(WORK_ID);
@@ -862,7 +859,7 @@ class AppUserWorkServiceTest
         assertThrows(IllegalArgumentException.class, () -> service.addChapter(OWNER, WORK_ID, "标题", "正文", null, "true"));
         assertThrows(IllegalArgumentException.class, () -> service.updateChapter(OWNER, WORK_ID, 55L, null, null, null, "2"));
         assertThrows(SecurityException.class, () -> service.updateChapter(OTHER, WORK_ID, 55L, null, null, null, "1"));
-        when(reviewRecordMapper.selectByWorkId(WORK_ID)).thenReturn(List.of(recordOf("pending")));
+        when(reviewRecordMapper.selectLatestSummaryByWorkId(WORK_ID)).thenReturn(recordOf("pending"));
         assertThrows(IllegalStateException.class, () -> service.updateChapter(OWNER, WORK_ID, 55L, null, null, null, "1"));
         verify(chapterMapper, never()).insertChapter(any());
         verify(chapterMapper, never()).updateChapter(any());

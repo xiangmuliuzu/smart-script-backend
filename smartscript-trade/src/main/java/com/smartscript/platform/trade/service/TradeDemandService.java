@@ -298,11 +298,22 @@ public class TradeDemandService
             terminateRound(demand, active, now);
             return;
         }
-        // 未逾期：镜像本轮截止/逾期到 sys_demand
+        // 未逾期：仅当 dueAt 或 overdue 实际发生变化时才写回 sys_demand，避免每次 GET 列表都触发行锁 UPDATE
         Integer overdueFlag = 0;
-        demandMapper.mirrorRoundState(demand.getDemandId(), active.getDueAt(), overdueFlag);
+        if (!sameTimestamp(demand.getDueAt(), active.getDueAt())
+                || !java.util.Objects.equals(demand.getOverdue(), overdueFlag))
+        {
+            demandMapper.mirrorRoundState(demand.getDemandId(), active.getDueAt(), overdueFlag);
+        }
         demand.setDueAt(active.getDueAt());
         demand.setOverdue(overdueFlag);
+    }
+
+    private static boolean sameTimestamp(Date a, Date b)
+    {
+        if (a == b) return true;
+        if (a == null || b == null) return false;
+        return a.getTime() == b.getTime();
     }
 
     /**

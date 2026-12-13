@@ -39,6 +39,11 @@ public class SysWorkStoryboard extends BaseEntity
     private String authorName;
     /** 管理端兼容查询字段；分镜展示标题实际使用关联章节标题。 */
     private String title;
+    /** 关联章节元信息（selectForWork INNER JOIN sys_work_chapter 时直接带出，避免二次查询章节表）。 */
+    private Integer chapterNo;
+    private String chapterMetaTitle;
+    private String chapterStatus;
+    private String chapterIsFree;
 
     public Long getStoryboardId()
     {
@@ -238,6 +243,46 @@ public class SysWorkStoryboard extends BaseEntity
     public void setTitle(String title)
     {
         this.title = title;
+    }
+
+    public Integer getChapterNo()
+    {
+        return chapterNo;
+    }
+
+    public void setChapterNo(Integer chapterNo)
+    {
+        this.chapterNo = chapterNo;
+    }
+
+    public String getChapterMetaTitle()
+    {
+        return chapterMetaTitle;
+    }
+
+    public void setChapterMetaTitle(String chapterMetaTitle)
+    {
+        this.chapterMetaTitle = chapterMetaTitle;
+    }
+
+    public String getChapterStatus()
+    {
+        return chapterStatus;
+    }
+
+    public void setChapterStatus(String chapterStatus)
+    {
+        this.chapterStatus = chapterStatus;
+    }
+
+    public String getChapterIsFree()
+    {
+        return chapterIsFree;
+    }
+
+    public void setChapterIsFree(String chapterIsFree)
+    {
+        this.chapterIsFree = chapterIsFree;
     }
 
     @Override

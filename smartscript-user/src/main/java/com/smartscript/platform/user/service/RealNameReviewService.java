@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -16,6 +17,7 @@ import com.smartscript.platform.user.constant.AppAdminErrorCodes;
 import com.smartscript.platform.user.domain.admin.RealNameApplication;
 import com.smartscript.platform.user.exception.AppAdminException;
 import com.smartscript.platform.user.mapper.RealNameAdminMapper;
+import com.smartscript.platform.user.security.AppRuoYiSessionService;
 
 /**
  * A4 实名审核（契约 §5.2）。
@@ -41,6 +43,9 @@ public class RealNameReviewService
     private final RealNameAdminMapper mapper;
     private final UserNotificationAdminService notifications;
     private final MaterialAccessTokenService materialTokenService;
+
+    @Autowired(required = false)
+    private AppRuoYiSessionService sessionService;
 
     private static final Map<String, String> ORDER_WHITELIST;
 
@@ -165,6 +170,14 @@ public class RealNameReviewService
 
         if (!reject) mapper.applyVerifiedName(applicationId);
         mapper.clearPendingName(applicationId);
+        if (sessionService != null)
+        {
+            Long applicantUserId = mapper.selectApplicationUserId(applicationId);
+            if (applicantUserId != null)
+            {
+                sessionService.evictIdentityCache(applicantUserId);
+            }
+        }
         RealNameApplication updated = new RealNameApplication();
         updated.setApplicationId(applicationId);
         updated.setStatus(target);

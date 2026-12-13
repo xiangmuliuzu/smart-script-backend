@@ -24,6 +24,11 @@ public interface SysWorkReviewRecordMapper
     public List<SysWorkReviewRecord> selectByWorkId(@Param("workId") Long workId);
 
     /**
+     * 查询作品最新一条审核记录摘要（不含 ai_result 大 JSON 与 sys_user JOIN，LIMIT 1）。
+     */
+    public SysWorkReviewRecord selectLatestSummaryByWorkId(@Param("workId") Long workId);
+
+    /**
      * 批量查询多部作品的审核记录（用于「我的作品列表」派生状态）
      *
      * 仅取 target_type = 'work' 且在给定作品集合内，按创建时间倒序，

@@ -23,6 +23,7 @@ import com.smartscript.platform.user.dto.UserProfileUpdateRequest;
 import com.smartscript.platform.user.exception.AppAuthException;
 import com.smartscript.platform.user.mapper.AppUserCenterMapper;
 import com.smartscript.platform.user.mapper.AppUserMapper;
+import com.smartscript.platform.user.security.AppRuoYiSessionService;
 import com.smartscript.platform.user.util.AppHashes;
 
 /**
@@ -61,6 +62,9 @@ public class AppUserProfileService
     private final AppUserMapper userMapper;
     private final AppUserCenterMapper centerMapper;
     private final ProfileStorageService storage;
+
+    @Autowired(required = false)
+    private AppRuoYiSessionService sessionService;
 
     @Autowired
     public AppUserProfileService(AppUserMapper userMapper, AppUserCenterMapper centerMapper,
@@ -125,6 +129,10 @@ public class AppUserProfileService
             String bio = normalizeBio(request.getBio());
             centerMapper.updateBio(userId, bio);
             user.setBio(bio);
+        }
+        if (sessionService != null && (request.getNickname() != null || request.getAvatar() != null))
+        {
+            sessionService.evictIdentityCache(userId);
         }
         return toProfile(user);
     }

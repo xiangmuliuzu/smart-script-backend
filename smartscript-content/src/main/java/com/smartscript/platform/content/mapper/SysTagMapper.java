@@ -75,6 +75,9 @@ public interface SysTagMapper
      */
     public SysTag selectTagById(Long tagId);
 
+    /** 批量按标签ID查询，避免作品保存标签时循环单查。 */
+    public List<SysTag> selectTagsByIds(@Param("tagIds") Collection<Integer> tagIds);
+
     /**
      * 校验标签名称是否唯一
      *

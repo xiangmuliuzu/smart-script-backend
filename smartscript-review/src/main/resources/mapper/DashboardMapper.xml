@@ -19,10 +19,12 @@
              AND created_at &lt; DATE_SUB(NOW(), INTERVAL 7 DAY)) AS newListedPrev,
           (SELECT IFNULL(SUM(total_amount),0) FROM sys_order
              WHERE status = 'completed'
-               AND DATE_FORMAT(created_at,'%Y-%m') = DATE_FORMAT(NOW(),'%Y-%m')) AS monthTrade,
+               AND created_at &gt;= DATE_FORMAT(CURDATE(), '%Y-%m-01')
+               AND created_at &lt; DATE_ADD(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 1 MONTH)) AS monthTrade,
           (SELECT IFNULL(SUM(total_amount),0) FROM sys_order
              WHERE status = 'completed'
-               AND DATE_FORMAT(created_at,'%Y-%m') = DATE_FORMAT(DATE_SUB(NOW(), INTERVAL 1 MONTH),'%Y-%m')) AS prevMonthTrade,
+               AND created_at &gt;= DATE_SUB(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 1 MONTH)
+               AND created_at &lt; DATE_FORMAT(CURDATE(), '%Y-%m-01')) AS prevMonthTrade,
           (SELECT COUNT(DISTINCT user_name) FROM sys_logininfor
              WHERE login_time &gt;= DATE_SUB(NOW(), INTERVAL 7 DAY)) AS activeUsers,
           (SELECT COUNT(DISTINCT user_name) FROM sys_logininfor
@@ -75,7 +77,9 @@
         ) t
         LEFT JOIN (
           SELECT DATE(created_at) d, SUM(total_amount) amt
-          FROM sys_order WHERE status = 'completed'
+          FROM sys_order
+          WHERE status = 'completed'
+            AND created_at &gt;= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
           GROUP BY DATE(created_at)
         ) o ON o.d = t.d
         ORDER BY t.d ASC
@@ -100,7 +104,9 @@
         ) t
         LEFT JOIN (
           SELECT DATE(created_at) d, SUM(total_amount) amt
-          FROM sys_order WHERE status = 'completed'
+          FROM sys_order
+          WHERE status = 'completed'
+            AND created_at &gt;= DATE_SUB(CURDATE(), INTERVAL 29 DAY)
           GROUP BY DATE(created_at)
         ) o ON o.d = t.d
         ORDER BY t.d ASC
@@ -120,7 +126,9 @@
         ) t
         LEFT JOIN (
           SELECT DATE_FORMAT(created_at, '%Y-%m') d, SUM(total_amount) amt
-          FROM sys_order WHERE status = 'completed'
+          FROM sys_order
+          WHERE status = 'completed'
+            AND created_at &gt;= DATE_SUB(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 11 MONTH)
           GROUP BY DATE_FORMAT(created_at, '%Y-%m')
         ) o ON o.d = t.d
         ORDER BY t.d ASC

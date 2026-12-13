@@ -1,6 +1,9 @@
 package com.smartscript.platform.content.service;
 
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import com.smartscript.platform.content.domain.SysWork;
 import com.smartscript.platform.content.domain.SysWorkChapter;
 import com.smartscript.platform.content.dto.CopyrightAssetDto;
@@ -32,6 +35,30 @@ public interface ISysWorkService
      * @return 作品对象
      */
     public SysWork selectWorkById(Long workId);
+
+    /**
+     * 批量按作品ID查询轻量摘要（workId / title / summary / cover），供版权申请列表批量回填。
+     */
+    public default Map<Long, SysWork> selectWorkSummariesByIds(Collection<Long> workIds)
+    {
+        if (workIds == null || workIds.isEmpty())
+        {
+            return Collections.emptyMap();
+        }
+        Map<Long, SysWork> map = new java.util.HashMap<>();
+        for (Long id : workIds)
+        {
+            if (id != null && !map.containsKey(id))
+            {
+                SysWork work = selectWorkById(id);
+                if (work != null)
+                {
+                    map.put(id, work);
+                }
+            }
+        }
+        return map;
+    }
 
     /**
      * 按作品ID查询章节列表（分页，不含 content 全文）

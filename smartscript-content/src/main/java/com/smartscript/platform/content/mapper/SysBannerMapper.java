@@ -1,6 +1,8 @@
 package com.smartscript.platform.content.mapper;
 
+import java.util.Collection;
 import java.util.List;
+import org.apache.ibatis.annotations.Param;
 import com.smartscript.platform.content.domain.SysBanner;
 
 /**
@@ -29,4 +31,7 @@ public interface SysBannerMapper
      * @return Banner对象
      */
     public SysBanner selectBannerById(Long bannerId);
+
+    /** 批量按 BannerID 查询，避免轮播素材装配 N+1。 */
+    public List<SysBanner> selectBannersByIds(@Param("bannerIds") Collection<Long> bannerIds);
 }

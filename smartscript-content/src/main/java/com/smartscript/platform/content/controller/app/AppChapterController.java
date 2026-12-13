@@ -56,7 +56,7 @@ public class AppChapterController
     @GetMapping("/works/{workId}/chapters")
     public AppApiResponse<AppChapterListDto> chapters(@PathVariable Long workId)
     {
-        AppWorkDto work = bookstoreService.getWork(workId);
+        AppWorkDto work = bookstoreService.getWorkBasic(workId);
         if (work == null)
         {
             return AppApiResponse.fail(CODE_NOT_FOUND, "作品不存在或已下架");

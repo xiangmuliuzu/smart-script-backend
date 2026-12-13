@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -12,6 +15,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.authentication.BadCredentialsException;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.core.domain.model.LoginUser;
+import com.ruoyi.common.core.redis.RedisCache;
 import com.ruoyi.framework.security.context.AuthenticationContextHolder;
 import com.ruoyi.framework.web.service.LoginSessionRegistry;
 import com.ruoyi.framework.web.service.SysLoginService;
@@ -146,5 +150,77 @@ class AppRuoYiSessionTest
         assertEquals(401, assertThrows(AppAuthException.class,
                 () -> service.parseAndValidate("legacy-token")).getHttpStatus());
         verifyNoInteractions(users);
+    }
+
+    @Test
+    void identityCacheServesRepeatRequestsAndEvictsCleanly()
+    {
+        Map<String, Object> store = new HashMap<>();
+        RedisCache fakeRedis = new RedisCache()
+        {
+            @Override
+            public <T> void setCacheObject(String key, T value, Integer timeout, TimeUnit unit)
+            {
+                store.put(key, value);
+            }
+
+            @Override
+            @SuppressWarnings("unchecked")
+            public <T> T getCacheObject(String key)
+            {
+                return (T) store.get(key);
+            }
+
+            @Override
+            public boolean deleteObject(String key)
+            {
+                return store.remove(key) != null;
+            }
+        };
+        AppRuoYiSessionService cachedService =
+                new AppRuoYiSessionService(tokens, manager, login, users, registry, properties, fakeRedis);
+
+        LoginUser session = session("app");
+        when(tokens.getLoginUser("signed-token")).thenReturn(session);
+        when(users.selectById(8L)).thenReturn(account());
+        when(users.selectRealNameStatus(8L)).thenReturn("APPROVED");
+
+        AppIdentityContext first = cachedService.parseAndValidate("signed-token");
+        AppIdentityContext second = cachedService.parseAndValidate("signed-token");
+        assertEquals("APPROVED", first.getRealNameStatus());
+        assertEquals("APPROVED", second.getRealNameStatus());
+        verify(users, times(1)).selectById(8L);
+        verify(users, times(1)).selectRealNameStatus(8L);
+
+        cachedService.evictIdentityCache(8L);
+        cachedService.parseAndValidate("signed-token");
+        verify(users, times(2)).selectById(8L);
+        verify(users, times(2)).selectRealNameStatus(8L);
+    }
+
+    @Test
+    void identityCacheFallsBackToDatabaseWhenRedisThrows()
+    {
+        RedisCache brokenRedis = new RedisCache()
+        {
+            @Override
+            public <T> T getCacheObject(String key) { throw new RuntimeException("redis down"); }
+
+            @Override
+            public <T> void setCacheObject(String key, T value, Integer timeout, TimeUnit unit)
+            {
+                throw new RuntimeException("redis down");
+            }
+        };
+        AppRuoYiSessionService cachedService =
+                new AppRuoYiSessionService(tokens, manager, login, users, registry, properties, brokenRedis);
+
+        when(tokens.getLoginUser("signed-token")).thenReturn(session("app"));
+        when(users.selectById(8L)).thenReturn(account());
+        when(users.selectRealNameStatus(8L)).thenReturn("PENDING");
+
+        AppIdentityContext identity = cachedService.parseAndValidate("signed-token");
+        assertEquals(8L, identity.getUserId());
+        assertEquals("PENDING", identity.getRealNameStatus());
     }
 }

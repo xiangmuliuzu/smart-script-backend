@@ -2,8 +2,8 @@
 <configuration>
     <!-- 日志存放路径 -->
 	<property name="log.path" value="./logs" />
-	<!-- 日志输出格式 -->
-	<property name="log.pattern" value="%d{HH:mm:ss.SSS} [%thread] %-5level %logger{20} - [%method,%line] - %msg%n" />
+	<!-- 日志输出格式（去除 [%method,%line] 避免每次打日志构造堆栈帧） -->
+	<property name="log.pattern" value="%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n" />
 
 	<!-- 控制台输出 -->
 	<appender name="console" class="ch.qos.logback.core.ConsoleAppender">
@@ -80,11 +80,26 @@
 	<!-- Spring日志级别控制  -->
 	<logger name="org.springframework" level="warn" />
 
+	<!-- 异步文件日志包装，避免磁盘写入阻塞业务线程 -->
+	<appender name="async_file_info" class="ch.qos.logback.classic.AsyncAppender">
+		<queueSize>1024</queueSize>
+		<discardingThreshold>0</discardingThreshold>
+		<neverBlock>true</neverBlock>
+		<appender-ref ref="file_info" />
+	</appender>
+
+	<appender name="async_file_error" class="ch.qos.logback.classic.AsyncAppender">
+		<queueSize>1024</queueSize>
+		<discardingThreshold>0</discardingThreshold>
+		<neverBlock>true</neverBlock>
+		<appender-ref ref="file_error" />
+	</appender>
+
 	<!-- 单一 root：同时输出控制台与文件（此前两个 <root> 并存，后者覆盖前者，控制台可能丢日志） -->
 	<root level="info">
 		<appender-ref ref="console" />
-		<appender-ref ref="file_info" />
-		<appender-ref ref="file_error" />
+		<appender-ref ref="async_file_info" />
+		<appender-ref ref="async_file_error" />
 	</root>
 
 	<!--系统用户操作日志-->

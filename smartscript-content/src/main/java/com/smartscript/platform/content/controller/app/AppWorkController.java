@@ -110,7 +110,7 @@ public class AppWorkController
     @GetMapping("/{workId}/contact")
     public AppApiResponse<AppContactDto> contact(@PathVariable Long workId)
     {
-        AppWorkDto work = bookstoreService.getWork(workId);
+        AppWorkDto work = bookstoreService.getWorkBasic(workId);
         if (work == null)
         {
             return AppApiResponse.fail(CODE_NOT_FOUND, "作品不存在或已下架");
@@ -129,7 +129,7 @@ public class AppWorkController
     @GetMapping("/{workId}/videos")
     public AppApiResponse<List<Map<String, Object>>> videos(@PathVariable Long workId)
     {
-        AppWorkDto work = bookstoreService.getWork(workId);
+        AppWorkDto work = bookstoreService.getWorkBasic(workId);
         if (work == null)
         {
             return AppApiResponse.fail(CODE_NOT_FOUND, "作品不存在或已下架");
@@ -146,7 +146,7 @@ public class AppWorkController
     @GetMapping("/{workId}/preview")
     public AppApiResponse<AppPreviewDto> preview(@PathVariable Long workId)
     {
-        AppWorkDto work = bookstoreService.getWork(workId);
+        AppWorkDto work = bookstoreService.getWorkBasic(workId);
         if (work == null)
         {
             return AppApiResponse.fail(CODE_NOT_FOUND, "作品不存在或已下架");

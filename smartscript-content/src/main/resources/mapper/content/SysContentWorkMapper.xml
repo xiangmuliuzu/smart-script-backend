@@ -466,6 +466,37 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		</where>
 	</select>
 
+	<!-- 批量按作品ID查询书城列表项（资源位合成用，不含 characters/licensePrices/freeChapterCount） -->
+	<select id="selectAppWorkByIds" resultMap="AppWorkDtoResult">
+		select w.work_id, w.title, w.cover, w.author_id, w.work_type, w.upload_type,
+		       w.length_type, w.summary, w.price, w.price_non_exclusive, w.price_exclusive,
+		       w.price_adaptation, w.trade_type, w.trade_enabled,
+		       w.word_count, w.episode_count, w.duration, w.is_free, w.preview_enabled,
+		       w.preview_episodes, w.status, w.is_copyrighted, w.quality_level,
+		       w.view_count, w.favorite_count, w.sale_count, w.rating, w.create_time,
+		       u.nick_name as author_name, u.avatar as author_avatar
+		from sys_work w
+		left join sys_user u on u.user_id = w.author_id
+		<where>
+			<include refid="readerVisibleWork"><property name="alias" value="w"/></include>
+			and w.work_id in
+			<foreach collection="workIds" item="workId" open="(" separator="," close=")">
+				#{workId}
+			</foreach>
+		</where>
+	</select>
+
+	<!-- 批量轻量摘要（仅 work_id / title / summary / cover，供版权列表回填） -->
+	<select id="selectWorkSummariesByIds" resultMap="SysWorkResult">
+		select w.work_id, w.title, w.summary, w.cover
+		from sys_work w
+		where w.is_deleted = 0
+		  and w.work_id in
+		<foreach collection="workIds" item="workId" open="(" separator="," close=")">
+			#{workId}
+		</foreach>
+	</select>
+
 	 <!-- 榜单：type 由控制层收敛为 view/favorite/sale/rating/new，此处按类型取对应指标并排序。
 	     指标口径：
 	       view     热门榜：按累计浏览量 view_count 排序

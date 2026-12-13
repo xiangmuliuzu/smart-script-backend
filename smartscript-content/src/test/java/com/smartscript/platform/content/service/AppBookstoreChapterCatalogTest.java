@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,6 +21,7 @@ import com.smartscript.platform.content.mapper.AppWorkAuthorizationMapper;
 import com.smartscript.platform.content.mapper.SysContentWorkMapper;
 import com.smartscript.platform.content.mapper.SysTagMapper;
 import com.smartscript.platform.content.mapper.SysWorkChapterMapper;
+import com.smartscript.platform.content.mapper.SysWorkFileMapper;
 import com.smartscript.platform.content.service.impl.AppBookstoreServiceImpl;
 import com.smartscript.platform.identity.IdentityProvider;
 
@@ -168,5 +171,27 @@ class AppBookstoreChapterCatalogTest
         assertEquals(3, dto.getPublishedTotal());
         assertEquals(2, dto.getTotal());
         assertEquals(List.of(2001L, 2002L), dto.getList().stream().map(AppChapterDto::getChapterId).toList());
+        // 授权查询在整次目录请求中只执行 1 次，绝不随章节数 N 重复查询
+        verify(authorizationMapper, times(1)).countEffectiveAuthorization(WORK_ID, USER_ID);
+        verify(authorizationMapper, times(1)).countPurchasedOrder(WORK_ID, USER_ID);
+    }
+
+    @Test
+    @DisplayName("免费试读：即使当前用户已获授权也仅返回试读/免费章节，不泄漏全文且不触发授权查库")
+    void previewNeverExpandsToPaidChaptersForAuthorizedUser()
+    {
+        SysWorkFileMapper fileMapper = mock(SysWorkFileMapper.class);
+        ReflectionTestUtils.setField(service, "fileMapper", fileMapper);
+        when(fileMapper.selectPreviewFilesByWorkId(WORK_ID)).thenReturn(List.of());
+        when(identityProvider.currentUserId()).thenReturn(USER_ID);
+        when(authorizationMapper.countEffectiveAuthorization(WORK_ID, USER_ID)).thenReturn(1);
+        stubChapters();
+
+        var preview = service.getPreview(work("0", 0));
+
+        assertEquals(List.of(2001L, 2003L),
+                preview.getPreviewChapters().stream().map(AppChapterDto::getChapterId).toList());
+        verify(authorizationMapper, times(0)).countEffectiveAuthorization(WORK_ID, USER_ID);
+        verify(authorizationMapper, times(0)).countPurchasedOrder(WORK_ID, USER_ID);
     }
 }

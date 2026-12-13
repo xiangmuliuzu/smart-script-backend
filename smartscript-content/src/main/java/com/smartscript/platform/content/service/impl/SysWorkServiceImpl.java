@@ -1,5 +1,8 @@
 package com.smartscript.platform.content.service.impl;
 
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -62,6 +65,34 @@ public class SysWorkServiceImpl implements ISysWorkService
             fillLicensePrices(work);
         }
         return work;
+    }
+
+    @Override
+    public Map<Long, SysWork> selectWorkSummariesByIds(Collection<Long> workIds)
+    {
+        if (workIds == null || workIds.isEmpty())
+        {
+            return Collections.emptyMap();
+        }
+        List<Long> cleanIds = workIds.stream().filter(Objects::nonNull).distinct().collect(Collectors.toList());
+        if (cleanIds.isEmpty())
+        {
+            return Collections.emptyMap();
+        }
+        List<SysWork> rows = workMapper.selectWorkSummariesByIds(cleanIds);
+        if (rows == null || rows.isEmpty())
+        {
+            return Collections.emptyMap();
+        }
+        Map<Long, SysWork> map = new HashMap<>(rows.size() * 2);
+        for (SysWork row : rows)
+        {
+            if (row != null && row.getWorkId() != null)
+            {
+                map.put(row.getWorkId(), row);
+            }
+        }
+        return map;
     }
 
     /** 管理端详情展示作者的授权定价档位：优先读档位表，旧数据回落三列。 */

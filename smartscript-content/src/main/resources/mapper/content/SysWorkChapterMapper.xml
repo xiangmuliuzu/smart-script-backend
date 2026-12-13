@@ -58,7 +58,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 	</select>
 
 	<select id="selectChapterByNo" resultMap="SysWorkChapterResult">
-		select chapter_id, work_id, chapter_no, chapter_title, summary, content
+		select chapter_id, work_id, chapter_no, chapter_title, summary, content, word_count, is_free, status
 		from sys_work_chapter where work_id = #{workId} and chapter_no = #{chapterNo}
 	</select>
 

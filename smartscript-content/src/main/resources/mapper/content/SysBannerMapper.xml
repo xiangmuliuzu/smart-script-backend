@@ -42,6 +42,14 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		where banner_id = #{bannerId}
 	</select>
 
+	<select id="selectBannersByIds" resultMap="SysBannerResult">
+		<include refid="selectBannerVo"/>
+		where banner_id in
+		<foreach collection="bannerIds" item="bannerId" open="(" separator="," close=")">
+			#{bannerId}
+		</foreach>
+	</select>
+
 	<!--
 	  App 首页 Banner 轮播（只读，接口文档 2.7.13 表 2-93）。
 	  固定条件：status = 'on' 且在展示时间窗内（start_time/end_time 为 NULL 视为不限制）；

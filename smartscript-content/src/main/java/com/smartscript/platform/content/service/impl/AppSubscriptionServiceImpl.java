@@ -51,7 +51,7 @@ public class AppSubscriptionServiceImpl implements IAppSubscriptionService
     @Override
     public boolean subscribe(Long workId)
     {
-        if (workId == null || bookstoreService.getWork(workId) == null)
+        if (workId == null || bookstoreService.getWorkBasic(workId) == null)
         {
             return false;
         }

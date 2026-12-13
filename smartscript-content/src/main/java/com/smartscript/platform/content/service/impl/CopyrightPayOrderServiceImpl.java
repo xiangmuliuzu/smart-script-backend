@@ -3,6 +3,8 @@ package com.smartscript.platform.content.service.impl;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -212,6 +214,61 @@ public class CopyrightPayOrderServiceImpl implements ICopyrightPayOrderService
             return null;
         }
         return toDto(row);
+    }
+
+    @Override
+    public Map<Long, String> selectWorkTypesByPayOrderIds(Long userId, Collection<Long> payOrderIds)
+    {
+        if (userId == null || payOrderIds == null || payOrderIds.isEmpty())
+        {
+            return Collections.emptyMap();
+        }
+        List<Long> ids = new ArrayList<>();
+        for (Long id : payOrderIds)
+        {
+            if (id != null && !ids.contains(id))
+            {
+                ids.add(id);
+            }
+        }
+        if (ids.isEmpty())
+        {
+            return Collections.emptyMap();
+        }
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        List<Object> args = new ArrayList<>(ids.size() + 1);
+        args.add(userId);
+        args.addAll(ids);
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT pay_order_id, payload_json FROM sys_copyright_pay_order "
+                        + "WHERE user_id=? AND pay_order_id IN (" + placeholders + ")",
+                args.toArray());
+        Map<Long, String> result = new HashMap<>(rows.size() * 2);
+        for (Map<String, Object> row : rows)
+        {
+            Object idObj = row.get("pay_order_id");
+            Object payloadObj = row.get("payload_json");
+            if (idObj instanceof Number && payloadObj instanceof String)
+            {
+                try
+                {
+                    Map<String, Object> payload = parsePayload((String) payloadObj);
+                    if (payload != null)
+                    {
+                        String workType = asText(payload.get("workType"));
+                        if (workType != null)
+                        {
+                            result.put(((Number) idObj).longValue(), workType);
+                        }
+                    }
+                }
+                catch (IllegalStateException ignored)
+                {
+                    // 旧支付单快照不可解析时跳过
+                }
+            }
+        }
+        return result;
     }
 
     @Override
@@ -578,15 +635,37 @@ public class CopyrightPayOrderServiceImpl implements ICopyrightPayOrderService
         {
             dto.setApplyId(((Number) applyId).longValue());
         }
-        SysCopyrightCenterConfig center = findCenterByCode(dto.getCopyrightCenter());
-        if (center != null)
+        if (row.containsKey("center_name"))
         {
-            dto.setCenterName(center.getCenterName());
+            Object centerName = row.get("center_name");
+            if (centerName != null)
+            {
+                dto.setCenterName(String.valueOf(centerName));
+            }
         }
-        SysWork work = workService.selectWorkById(dto.getWorkId());
-        if (work != null)
+        else
         {
-            dto.setWorkName(work.getTitle());
+            SysCopyrightCenterConfig center = findCenterByCode(dto.getCopyrightCenter());
+            if (center != null)
+            {
+                dto.setCenterName(center.getCenterName());
+            }
+        }
+        if (row.containsKey("work_name"))
+        {
+            Object workTitle = row.get("work_name");
+            if (workTitle != null)
+            {
+                dto.setWorkName(String.valueOf(workTitle));
+            }
+        }
+        else
+        {
+            SysWork work = workService.selectWorkById(dto.getWorkId());
+            if (work != null)
+            {
+                dto.setWorkName(work.getTitle());
+            }
         }
         return dto;
     }

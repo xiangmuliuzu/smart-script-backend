@@ -32,6 +32,11 @@ public class AppCopyrightServiceImpl implements IAppCopyrightService
     private final ICopyrightPayOrderService copyrightPayOrderService;
     private final ICopyrightThirdPartyMessageService thirdPartyMessageService;
 
+    /** 版权中心配置表体量极小且低频变更，短 TTL 内存缓存避免列表循环查库。 */
+    private static final long CENTER_CACHE_TTL_MS = 60_000L;
+    private volatile Map<String, SysCopyrightCenterConfig> centerConfigCache;
+    private volatile long centerConfigCacheExpireAt;
+
     public AppCopyrightServiceImpl(
             ISysCopyrightApplicationService copyrightApplicationService,
             ISysCopyrightCertService copyrightCertService,
@@ -63,14 +68,23 @@ public class AppCopyrightServiceImpl implements IAppCopyrightService
         long unpaidTotal = 0;
         List<AppCopyrightApplicationDto> rows = new ArrayList<>(safePageSize);
 
+        List<AppCopyrightPayOrderDto> unpaidOrders = Collections.emptyList();
         // 全部按「待付款支付单、已登记申请」顺序分页，只有跨过分界的页面需要两组数据。
         if (unpaidOnly || StringUtils.isBlank(status))
         {
             AppPageResult<AppCopyrightPayOrderDto> unpaid = copyrightPayOrderService
                     .pageOpenPayOrders(userId, workName, offset, safePageSize);
             unpaidTotal = unpaid.getTotal();
-            unpaid.getList().stream().map(this::convertPayOrderToApplicationDto).forEach(rows::add);
-            if (unpaidOnly) return new AppPageResult<>(unpaidTotal, rows);
+            unpaidOrders = unpaid.getList() == null ? Collections.emptyList() : unpaid.getList();
+            if (unpaidOnly)
+            {
+                Map<Long, SysWork> workMap = loadWorkSummaries(unpaidOrders, Collections.emptyList());
+                for (AppCopyrightPayOrderDto order : unpaidOrders)
+                {
+                    rows.add(convertPayOrderToApplicationDto(order, workMap));
+                }
+                return new AppPageResult<>(unpaidTotal, rows);
+            }
         }
 
         SysCopyrightApplication query = new SysCopyrightApplication();
@@ -84,16 +98,35 @@ public class AppCopyrightServiceImpl implements IAppCopyrightService
             query.setWorkName(workName);
         }
 
-        int remaining = safePageSize - rows.size();
-        if (remaining == 0)
+        int remaining = safePageSize - unpaidOrders.size();
+        if (remaining <= 0)
         {
+            Map<Long, SysWork> workMap = loadWorkSummaries(unpaidOrders, Collections.emptyList());
+            for (AppCopyrightPayOrderDto order : unpaidOrders)
+            {
+                rows.add(convertPayOrderToApplicationDto(order, workMap));
+            }
             long applicationTotal = PageHelper.count(() -> copyrightApplicationService.selectCopyrightApplicationList(query));
             return new AppPageResult<>(unpaidTotal + applicationTotal, rows);
         }
         PageHelper.offsetPage((int) Math.max(0, offset - unpaidTotal), remaining);
         List<SysCopyrightApplication> applications = copyrightApplicationService.selectCopyrightApplicationList(query);
-        applications.stream().map(this::convertToApplicationDto).forEach(rows::add);
-        return new AppPageResult<>(unpaidTotal + new PageInfo<>(applications).getTotal(), rows);
+        long applicationTotal = new PageInfo<>(applications).getTotal();
+
+        // 一次批量拉齐本页所需的作品摘要、支付单 workType 与版权中心配置映射，消除列表 6N+1 查询
+        Map<Long, SysWork> workMap = loadWorkSummaries(unpaidOrders, applications);
+        Map<Long, String> payOrderWorkTypes = loadPayOrderWorkTypes(userId, applications);
+        Map<String, SysCopyrightCenterConfig> centerMap = loadCenterConfigMap();
+
+        for (AppCopyrightPayOrderDto order : unpaidOrders)
+        {
+            rows.add(convertPayOrderToApplicationDto(order, workMap));
+        }
+        for (SysCopyrightApplication application : applications)
+        {
+            rows.add(convertToApplicationDto(application, workMap, payOrderWorkTypes, centerMap));
+        }
+        return new AppPageResult<>(unpaidTotal + applicationTotal, rows);
     }
 
     @Override
@@ -330,10 +363,63 @@ public class AppCopyrightServiceImpl implements IAppCopyrightService
 
     // ==================== 私有辅助方法 ====================
 
+    private Map<Long, SysWork> loadWorkSummaries(List<AppCopyrightPayOrderDto> unpaidOrders,
+            List<SysCopyrightApplication> applications)
+    {
+        if (workService == null)
+        {
+            return Collections.emptyMap();
+        }
+        Set<Long> workIds = new HashSet<>();
+        for (AppCopyrightPayOrderDto order : unpaidOrders)
+        {
+            if (order != null && order.getWorkId() != null)
+            {
+                workIds.add(order.getWorkId());
+            }
+        }
+        for (SysCopyrightApplication app : applications)
+        {
+            if (app != null && app.getWorkId() != null)
+            {
+                workIds.add(app.getWorkId());
+            }
+        }
+        if (workIds.isEmpty())
+        {
+            return Collections.emptyMap();
+        }
+        Map<Long, SysWork> loaded = workService.selectWorkSummariesByIds(workIds);
+        return loaded == null ? Collections.emptyMap() : loaded;
+    }
+
+    private Map<Long, String> loadPayOrderWorkTypes(Long userId, List<SysCopyrightApplication> applications)
+    {
+        if (copyrightPayOrderService == null || userId == null || applications == null || applications.isEmpty())
+        {
+            return Collections.emptyMap();
+        }
+        Set<Long> payOrderIds = new HashSet<>();
+        for (SysCopyrightApplication app : applications)
+        {
+            if (app != null && app.getPayOrderId() != null)
+            {
+                payOrderIds.add(app.getPayOrderId());
+            }
+        }
+        if (payOrderIds.isEmpty())
+        {
+            return Collections.emptyMap();
+        }
+        Map<Long, String> loaded = copyrightPayOrderService.selectWorkTypesByPayOrderIds(userId, payOrderIds);
+        return loaded == null ? Collections.emptyMap() : loaded;
+    }
+
     /**
      * 待支付单转列表项（status=unpaid，尚无 applyId）。
      */
-    private AppCopyrightApplicationDto convertPayOrderToApplicationDto(AppCopyrightPayOrderDto order)
+    private AppCopyrightApplicationDto convertPayOrderToApplicationDto(AppCopyrightPayOrderDto order,
+            Map<Long, SysWork> workMap)
     {
         AppCopyrightApplicationDto dto = new AppCopyrightApplicationDto();
         dto.setApplyId(null);
@@ -352,7 +438,7 @@ public class AppCopyrightServiceImpl implements IAppCopyrightService
         dto.setCreateTime(order.getCreateTime());
         if (order.getWorkId() != null)
         {
-            SysWork work = workService.selectWorkById(order.getWorkId());
+            SysWork work = workMap.get(order.getWorkId());
             if (work != null)
             {
                 dto.setWorkSummary(work.getSummary());
@@ -363,37 +449,56 @@ public class AppCopyrightServiceImpl implements IAppCopyrightService
     }
 
     /**
-     * 转换为申请 DTO。
+     * 转换为申请 DTO（详情入口：单条查库）。
      */
     private AppCopyrightApplicationDto convertToApplicationDto(SysCopyrightApplication application)
+    {
+        Map<Long, SysWork> workMap = application.getWorkId() == null
+                ? Collections.emptyMap()
+                : loadWorkSummaries(Collections.emptyList(), List.of(application));
+        Map<Long, String> workTypeMap = application.getPayOrderId() == null || application.getUserId() == null
+                ? Collections.emptyMap()
+                : loadPayOrderWorkTypes(application.getUserId(), List.of(application));
+        return convertToApplicationDto(application, workMap, workTypeMap, loadCenterConfigMap());
+    }
+
+    /**
+     * 转换为申请 DTO（批量预取复用版本）。
+     */
+    private AppCopyrightApplicationDto convertToApplicationDto(SysCopyrightApplication application,
+            Map<Long, SysWork> workMap, Map<Long, String> payOrderWorkTypes,
+            Map<String, SysCopyrightCenterConfig> centerMap)
     {
         AppCopyrightApplicationDto dto = new AppCopyrightApplicationDto();
         BeanUtils.copyProperties(application, dto);
 
-        if (application.getPayOrderId() != null && application.getUserId() != null)
+        if (application.getPayOrderId() != null)
         {
-            AppCopyrightPayOrderDto order = copyrightPayOrderService.getPayOrder(
-                    application.getPayOrderId(), application.getUserId());
-            if (order != null)
+            String workType = payOrderWorkTypes.get(application.getPayOrderId());
+            if (workType != null)
             {
-                dto.setWorkType(order.getWorkType());
+                dto.setWorkType(workType);
             }
         }
-        
+
         // 补充版权中心名称
         if (StringUtils.isNotBlank(application.getCopyrightCenter()))
         {
-            SysCopyrightCenterConfig config = findCenterByCode(application.getCopyrightCenter());
+            SysCopyrightCenterConfig config = centerMap.get(application.getCopyrightCenter());
+            if (config == null)
+            {
+                config = findCenterByCode(application.getCopyrightCenter());
+            }
             if (config != null)
             {
                 dto.setCenterName(config.getCenterName());
             }
         }
-        
+
         // 补充作品详细信息
         if (application.getWorkId() != null)
         {
-            SysWork work = workService.selectWorkById(application.getWorkId());
+            SysWork work = workMap.get(application.getWorkId());
             if (work != null)
             {
                 // 注：SysWork中字段名为summary、cover等，非category、intro等
@@ -401,7 +506,7 @@ public class AppCopyrightServiceImpl implements IAppCopyrightService
                 dto.setWorkCoverUrl(work.getCover());
             }
         }
-        
+
         // 补充申请材料URL（从application的字段读取并映射到DTO）
         if (StringUtils.isNotBlank(application.getAttachmentUrl())) {
             dto.setWorkFileUrl(application.getAttachmentUrl());
@@ -429,8 +534,39 @@ public class AppCopyrightServiceImpl implements IAppCopyrightService
         dto.setIdDocNo(application.getIdDocNo());
         dto.setDisplayStatus(CopyrightStatusUtil.toDisplayStatus(application.getStatus()));
         dto.setDisplayStatusText(CopyrightStatusUtil.toDisplayStatusText(application.getStatus()));
-        
+
         return dto;
+    }
+
+    /** 一次加载全部版权中心配置并按 centerCode 缓存 60 秒。 */
+    private Map<String, SysCopyrightCenterConfig> loadCenterConfigMap()
+    {
+        if (centerConfigService == null)
+        {
+            return Collections.emptyMap();
+        }
+        long now = System.currentTimeMillis();
+        Map<String, SysCopyrightCenterConfig> cached = centerConfigCache;
+        if (cached != null && now < centerConfigCacheExpireAt)
+        {
+            return cached;
+        }
+        List<SysCopyrightCenterConfig> list = centerConfigService.selectCopyrightCenterConfigList(new SysCopyrightCenterConfig());
+        Map<String, SysCopyrightCenterConfig> fresh = new HashMap<>();
+        if (list != null)
+        {
+            for (SysCopyrightCenterConfig cfg : list)
+            {
+                if (cfg != null && StringUtils.isNotBlank(cfg.getCenterCode()))
+                {
+                    fresh.putIfAbsent(cfg.getCenterCode(), cfg);
+                }
+            }
+        }
+        Map<String, SysCopyrightCenterConfig> unmodifiable = Collections.unmodifiableMap(fresh);
+        centerConfigCache = unmodifiable;
+        centerConfigCacheExpireAt = now + CENTER_CACHE_TTL_MS;
+        return unmodifiable;
     }
 
     /**
@@ -438,15 +574,19 @@ public class AppCopyrightServiceImpl implements IAppCopyrightService
      */
     private SysCopyrightCenterConfig findCenterByCode(String centerCode)
     {
-        if (StringUtils.isBlank(centerCode))
+        if (StringUtils.isBlank(centerCode) || centerConfigService == null)
         {
             return null;
         }
-        
+        SysCopyrightCenterConfig cached = loadCenterConfigMap().get(centerCode);
+        if (cached != null)
+        {
+            return cached;
+        }
         SysCopyrightCenterConfig query = new SysCopyrightCenterConfig();
         query.setCenterCode(centerCode);
         List<SysCopyrightCenterConfig> list = centerConfigService.selectCopyrightCenterConfigList(query);
-        return list.isEmpty() ? null : list.get(0);
+        return list == null || list.isEmpty() ? null : list.get(0);
     }
 
     /**

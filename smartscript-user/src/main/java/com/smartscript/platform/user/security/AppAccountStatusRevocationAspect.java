@@ -4,6 +4,7 @@ import org.aspectj.lang.annotation.AfterReturning;
 import org.aspectj.lang.annotation.Aspect;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import com.ruoyi.common.core.domain.entity.SysUser;
 import com.smartscript.platform.user.service.AppSessionRevocationService;
@@ -30,6 +31,9 @@ public class AppAccountStatusRevocationAspect
 
     private final AppSessionRevocationService revocationService;
 
+    @Autowired(required = false)
+    private AppRuoYiSessionService sessionService;
+
     public AppAccountStatusRevocationAspect(AppSessionRevocationService revocationService)
     {
         this.revocationService = revocationService;
@@ -43,7 +47,12 @@ public class AppAccountStatusRevocationAspect
     @AfterReturning("execution(* com.ruoyi.system.service..*.updateUserStatus(..)) && args(user)")
     public void afterUserStatusChanged(SysUser user)
     {
-        if (user != null && user.getUserId() != null && !STATUS_ENABLED.equals(user.getStatus()))
+        if (user == null || user.getUserId() == null)
+        {
+            return;
+        }
+        evictIdentity(user.getUserId());
+        if (!STATUS_ENABLED.equals(user.getStatus()))
         {
             revoke(user.getUserId(), "ACCOUNT_DISABLED");
         }
@@ -56,7 +65,12 @@ public class AppAccountStatusRevocationAspect
     @AfterReturning("execution(* com.ruoyi.system.service..*.updateUser(..)) && args(user)")
     public void afterUserUpdated(SysUser user)
     {
-        if (user == null || user.getUserId() == null || user.getStatus() == null || user.getStatus().isBlank())
+        if (user == null || user.getUserId() == null)
+        {
+            return;
+        }
+        evictIdentity(user.getUserId());
+        if (user.getStatus() == null || user.getStatus().isBlank())
         {
             return;
         }
@@ -64,6 +78,21 @@ public class AppAccountStatusRevocationAspect
         {
             revoke(user.getUserId(), "ACCOUNT_DISABLED");
         }
+    }
+
+    @AfterReturning("execution(* com.ruoyi.system.service..*.updateUserProfile(..)) && args(user)")
+    public void afterUserProfileUpdated(SysUser user)
+    {
+        if (user != null && user.getUserId() != null)
+        {
+            evictIdentity(user.getUserId());
+        }
+    }
+
+    @AfterReturning("execution(* com.ruoyi.system.service..*.updateUserAvatar(..)) && args(userId, ..)")
+    public void afterUserAvatarUpdated(Long userId)
+    {
+        evictIdentity(userId);
     }
 
     /** PC remove performs a logical delete; every App session for those accounts must end. */
@@ -76,7 +105,16 @@ public class AppAccountStatusRevocationAspect
         }
         for (Long userId : userIds)
         {
+            evictIdentity(userId);
             revoke(userId, "ACCOUNT_DELETED");
+        }
+    }
+
+    private void evictIdentity(Long userId)
+    {
+        if (userId != null && sessionService != null)
+        {
+            sessionService.evictIdentityCache(userId);
         }
     }
 
