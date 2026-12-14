@@ -1,15 +1,6 @@
 # MinIO 对象存储接入说明
 
-## 目标
-
-解决「共享数据库 + 各自本地磁盘」导致的上传文件丢失：印章图、封面上传到 A 机器后，B 机器或生产服务器访问 `/profile/**` 时拿不到文件，表现为破图。
-
-改造后：
-
-- 数据库仍然只存 `/profile/<key>` 相对地址，App、网页端无需改动；
-- 上传先落本地 `ruoyi.profile`（保留现有上传校验、PDF 渲染逻辑），随后同步到 MinIO；
-- 读取时本地优先，本机没有就从 MinIO 拉回并缓存在本地；
-- 未启用 MinIO 时所有逻辑退化为纯本地磁盘，行为与历史版本一致。
+后端默认关闭 MinIO。启用后，多个实例可以通过共享对象存储读取上传文件。公开资源仍使用 `/profile/<key>` 相对路径，私有材料单独存储并经授权读取。
 
 ## 配置
 
@@ -36,7 +27,8 @@ MINIO_AUTO_CREATE_BUCKET=true
 ## 历史文件迁移
 
 1. 安装 [MinIO Client `mc`](https://min.io/docs/minio/linux/reference/minio-mc.html)。
-2. 在仓库根目录执行：
+2. 在当前 PowerShell 进程设置连接参数和实际源目录。迁移脚本不会加载 Spring 的 `.env.local`。尤其注意 `APP_ADMIN_MATERIAL_STORAGE_PATH`，脚本未设置时读取 `private-materials`，后端配置默认使用 `D:/smartscript/material`。迁移前确认目录存在且文件数量符合预期。
+3. 先备份同名对象。脚本使用 `mc mirror --overwrite`，多台机器有相同 key 时先比对内容，避免用旧缓存覆盖新文件。在后端仓库根目录执行
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/migrate-to-minio.ps1
@@ -60,9 +52,7 @@ mc mirror --overwrite ./private-materials smartscript/smartscript-private
 
 对象 key 与本地相对路径一一对应：`uploadPath/upload/2026/11/02/a.jpg` → 对象 `upload/2026/11/02/a.jpg` → 地址 `/profile/upload/2026/11/02/a.jpg`。
 
-> **每个曾经上传过文件的后端实例/开发机都要执行一次迁移脚本**（都指向同一个 MinIO）。共享数据库里可能还留着“某台机器本地上传、其他机器没有”的文件，只迁移生产机不够。
-
-> 已经丢失的历史文件（数据库有记录、任何机器上都没有原图）无法靠迁移恢复，只能由所属账号重新上传。
+逐台核对历史上传目录，只迁移缺失或已确认需替换的文件。所有副本都已丢失的文件需要重新上传。
 
 ## 验证
 
