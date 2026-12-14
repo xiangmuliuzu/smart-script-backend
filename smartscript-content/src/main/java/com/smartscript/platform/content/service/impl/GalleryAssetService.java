@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import com.smartscript.platform.content.dto.AppPageResult;
 
 /**
  * 用户端读取管理端通用图库（sys_gallery_group）的免费素材。
@@ -29,7 +30,7 @@ public class GalleryAssetService
         this.jdbc = jdbc;
     }
 
-    public List<Map<String, Object>> listCharacterAssets(String style, String keyword, int pageNum, int pageSize)
+    public AppPageResult<Map<String, Object>> listCharacterAssets(String style, String keyword, int pageNum, int pageSize)
     {
         if (style != null && !style.isBlank() && !STYLES.contains(style))
         {
@@ -50,7 +51,9 @@ public class GalleryAssetService
         int limit = Math.max(1, Math.min(pageSize, 100));
         int offset = Math.max(0, pageNum - 1) * limit;
         String from = " FROM sys_gallery_group g JOIN sys_gallery_group_view v ON v.group_id = g.id" + where;
-        Long total = jdbc.queryForObject("SELECT COUNT(DISTINCT g.id)" + from, Long.class, args.toArray());
+        // 口径与下面 HAVING 一致：只数三视角齐全的组，否则 total 偏大、末页会翻出空页。
+        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM (SELECT g.id" + from
+                + " GROUP BY g.id HAVING COUNT(DISTINCT v.angle) = 3) usable", Long.class, args.toArray());
         List<Object> pageArgs = new ArrayList<>(args);
         pageArgs.add(limit);
         pageArgs.add(offset);
@@ -89,7 +92,7 @@ public class GalleryAssetService
                 row.put("views", views);
             }
         }
-        return rows;
+        return AppPageResult.of(total == null ? 0L : total, rows);
     }
 
     /** 用户端可选画风列表（仅启用，按 sort 升序）。 */

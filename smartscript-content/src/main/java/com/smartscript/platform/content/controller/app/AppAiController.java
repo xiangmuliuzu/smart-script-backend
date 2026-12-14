@@ -727,10 +727,10 @@ public class AppAiController
      * @param keyword  可选名称模糊搜索
      * @param page     页码（默认 1）
      * @param pageSize 每页条数（默认 20，上限 100）
-     * @return data = [{id, name, style, views: {front, side, back}}, ...]
+     * @return data = {total, list:[{id, name, style, views: {front, side, back}}, ...]}；total 只统计三视角齐全的组
      */
     @GetMapping("/gallery-assets")
-    public AppApiResponse<List<Map<String, Object>>> galleryAssets(
+    public AppApiResponse<AppPageResult<Map<String, Object>>> galleryAssets(
             @RequestParam(required = false) String style,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false, defaultValue = "1") int page,
