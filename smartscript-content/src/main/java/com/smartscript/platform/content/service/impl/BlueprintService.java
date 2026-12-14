@@ -471,6 +471,10 @@ public class BlueprintService
                 insert.setWorkId(workId);
                 insert.setTitle(work.getTitle() == null ? "" : work.getTitle().strip());
                 insert.setWriteType(TYPE);
+                // pov/language_style/pace 三列 NOT NULL 且无默认值，非 AI 生成的资料写回同样按空串占位
+                insert.setPov("");
+                insert.setLanguageStyle("");
+                insert.setPace("");
                 insert.setInputPrompt("{}");
                 insert.setOutputContent(output);
                 insert.setWordCount(output.length());
