@@ -75,6 +75,8 @@ class AppWorkVideoServiceQueryTest
         w.setWorkId(3L);
         w.setAuthorId(authorId);
         w.setTitle("剧本名");
+        w.setCover("/profile/cover.jpg");
+        w.setSummary("作品简介");
         return w;
     }
 
@@ -373,6 +375,8 @@ class AppWorkVideoServiceQueryTest
         Map<String, Object> detail = service.getCollectionDetail(7L, 3L);
 
         assertEquals(3L, ((Map<?, ?>) detail.get("work")).get("workId"));
+        assertEquals("/profile/cover.jpg", ((Map<?, ?>) detail.get("work")).get("cover"));
+        assertEquals("作品简介", ((Map<?, ?>) detail.get("work")).get("summary"));
         assertEquals(1, ((List<?>) detail.get("videos")).size());
         assertEquals(2, ((Map<?, ?>) detail.get("stats")).get("videoCount"));
         assertEquals(1, ((Map<?, ?>) detail.get("stats")).get("readyCount"));

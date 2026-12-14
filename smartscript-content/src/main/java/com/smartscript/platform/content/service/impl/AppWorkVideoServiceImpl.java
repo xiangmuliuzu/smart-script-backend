@@ -886,6 +886,8 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("workId", work.getWorkId());
         summary.put("title", work.getTitle());
+        summary.put("cover", work.getCover());
+        summary.put("summary", work.getSummary());
         summary.put("status", work.getStatus());
         return summary;
     }
