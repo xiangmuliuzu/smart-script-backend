@@ -32,6 +32,11 @@ public interface SysWorkVideoMapper
     /** 按字段非空更新视频。 */
     int updateVideo(SysWorkVideo video);
 
+    /** 存量视频镜头归属回填：补齐 shot_no/shot_text（只在为空时更新，避免覆盖新数据）。 */
+    int updateShotAssignment(@Param("videoId") Long videoId,
+                             @Param("shotNo") Integer shotNo,
+                             @Param("shotText") String shotText);
+
     /** 软删。 */
     int softDeleteVideo(@Param("videoId") Long videoId);
 

@@ -16,6 +16,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		<result property="workId"             column="work_id"             />
 		<result property="sourceStoryboardId" column="source_storyboard_id" />
 		<result property="sourceChapterId"    column="source_chapter_id"    />
+		<result property="shotNo"             column="shot_no"             />
+		<result property="shotText"           column="shot_text"           />
 		<result property="ownerId"            column="owner_id"            />
 		<result property="title"              column="title"               />
 		<result property="coverUrl"           column="cover_url"           />
@@ -39,7 +41,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 	</resultMap>
 
 	<sql id="selectVideoColumns">
-		video_id, video_no, work_id, source_storyboard_id, source_chapter_id, owner_id,
+		video_id, video_no, work_id, source_storyboard_id, source_chapter_id, shot_no, shot_text, owner_id,
 		title, cover_url, summary, status, duration_seconds, total_size,
 		video_url, generation_task_id, generation_status, generation_error,
 		current_version_id, latest_review_id, published_at,
@@ -53,6 +55,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		v.work_id              AS workId,
 		v.source_storyboard_id AS sourceStoryboardId,
 		v.source_chapter_id    AS sourceChapterId,
+		v.shot_no              AS shotNo,
+		v.shot_text            AS shotText,
 		v.owner_id             AS ownerId,
 		v.title                AS title,
 		v.cover_url            AS coverUrl,
@@ -111,6 +115,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 			<if test="workId != null">work_id,</if>
 			<if test="sourceStoryboardId != null">source_storyboard_id,</if>
 			<if test="sourceChapterId != null">source_chapter_id,</if>
+			<if test="shotNo != null">shot_no,</if>
+			<if test="shotText != null">shot_text,</if>
 			<if test="ownerId != null">owner_id,</if>
 			<if test="title != null">title,</if>
 			<if test="coverUrl != null">cover_url,</if>
@@ -135,6 +141,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 			<if test="workId != null">#{workId},</if>
 			<if test="sourceStoryboardId != null">#{sourceStoryboardId},</if>
 			<if test="sourceChapterId != null">#{sourceChapterId},</if>
+			<if test="shotNo != null">#{shotNo},</if>
+			<if test="shotText != null">#{shotText},</if>
 			<if test="ownerId != null">#{ownerId},</if>
 			<if test="title != null">#{title},</if>
 			<if test="coverUrl != null">#{coverUrl},</if>
@@ -175,6 +183,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 			update_time = now()
 		</set>
 		where video_id = #{videoId} and is_deleted = 0
+	</update>
+
+	<!-- 存量视频回填镜头归属：仅补空，不覆盖已生成的镜头数据。 -->
+	<update id="updateShotAssignment">
+		update sys_work_video
+		set shot_no = #{shotNo}, shot_text = #{shotText}, update_time = now()
+		where video_id = #{videoId} and is_deleted = 0 and shot_no is null
 	</update>
 
 	<update id="softDeleteVideo">
@@ -258,6 +273,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 			v.generation_error     AS generationError,
 			v.source_storyboard_id AS sourceStoryboardId,
 			v.source_chapter_id    AS sourceChapterId,
+			v.shot_no              AS shotNo,
+			v.shot_text            AS shotText,
 			coalesce(s.chapter_title, c.chapter_title) AS chapterTitle,
 			s.status               AS storyboardStatus,
 			v.create_time          AS createTime,
@@ -267,7 +284,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		left join sys_work_storyboard s on v.source_storyboard_id = s.storyboard_id and s.is_deleted = 0
 		left join sys_work_chapter c on v.source_chapter_id = c.chapter_id
 		where v.work_id = #{workId} and v.is_deleted = 0
-		order by v.video_id asc
+		order by v.source_storyboard_id asc, v.shot_no asc, v.video_id asc
 	</select>
 
 	<!-- 作品对外公开的成片：审核通过或已发布，且成片可用；游客与任何用户均只能看到这一子集。 -->
@@ -283,6 +300,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 			v.video_url            AS videoUrl,
 			v.published_at         AS publishedAt,
 			v.source_storyboard_id AS sourceStoryboardId,
+			v.shot_no              AS shotNo,
+			v.shot_text            AS shotText,
 			coalesce(s.chapter_title, c.chapter_title) AS chapterTitle
 		from sys_work_video v
 		left join sys_work_storyboard s on v.source_storyboard_id = s.storyboard_id and s.is_deleted = 0

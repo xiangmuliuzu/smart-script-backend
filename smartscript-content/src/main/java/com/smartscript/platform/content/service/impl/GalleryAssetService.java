@@ -29,7 +29,7 @@ public class GalleryAssetService
         this.jdbc = jdbc;
     }
 
-    public List<Map<String, Object>> listCharacterAssets(String style, String keyword, int pageNum, int pageSize)
+    public Map<String, Object> listCharacterAssets(String style, String keyword, int pageNum, int pageSize)
     {
         if (style != null && !style.isBlank() && !STYLES.contains(style))
         {
@@ -48,9 +48,14 @@ public class GalleryAssetService
             args.add(style);
         }
         int limit = Math.max(1, Math.min(pageSize, 100));
-        int offset = Math.max(0, pageNum - 1) * limit;
+        int curPage = Math.max(1, pageNum);
+        int offset = (curPage - 1) * limit;
         String from = " FROM sys_gallery_group g JOIN sys_gallery_group_view v ON v.group_id = g.id" + where;
-        Long total = jdbc.queryForObject("SELECT COUNT(DISTINCT g.id)" + from, Long.class, args.toArray());
+        // 总数须与列表同口径：只统计三视角齐全的组，否则残缺组会虚报页数。
+        Long total = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM (SELECT g.id" + from
+                        + " GROUP BY g.id, g.name, g.style HAVING COUNT(DISTINCT v.angle) = 3) t",
+                Long.class, args.toArray());
         List<Object> pageArgs = new ArrayList<>(args);
         pageArgs.add(limit);
         pageArgs.add(offset);
@@ -89,7 +94,12 @@ public class GalleryAssetService
                 row.put("views", views);
             }
         }
-        return rows;
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("list", rows);
+        result.put("total", total == null ? 0 : total);
+        result.put("page", curPage);
+        result.put("pageSize", limit);
+        return result;
     }
 
     /** 用户端可选画风列表（仅启用，按 sort 升序）。 */

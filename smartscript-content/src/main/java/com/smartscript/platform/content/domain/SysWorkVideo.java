@@ -31,6 +31,12 @@ public class SysWorkVideo extends BaseEntity
     /** 来源章节ID */
     private Long sourceChapterId;
 
+    /** 来源镜头号（分镜内从 1 起）；自由创作视频为空 */
+    private Integer shotNo;
+
+    /** 来源镜头内容快照（生成那一刻的镜头行原文，分镜后续修改不影响已生成视频） */
+    private String shotText;
+
     /** 创作者用户ID */
     private Long ownerId;
 
@@ -124,6 +130,26 @@ public class SysWorkVideo extends BaseEntity
     public void setSourceChapterId(Long sourceChapterId)
     {
         this.sourceChapterId = sourceChapterId;
+    }
+
+    public Integer getShotNo()
+    {
+        return shotNo;
+    }
+
+    public void setShotNo(Integer shotNo)
+    {
+        this.shotNo = shotNo;
+    }
+
+    public String getShotText()
+    {
+        return shotText;
+    }
+
+    public void setShotText(String shotText)
+    {
+        this.shotText = shotText;
     }
 
     public Long getOwnerId()
