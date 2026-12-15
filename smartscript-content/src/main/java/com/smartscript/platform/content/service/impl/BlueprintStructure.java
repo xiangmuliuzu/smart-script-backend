@@ -154,8 +154,9 @@ final class BlueprintStructure
 
         ArrayNode entries = object().arrayNode();
         Map<String, JsonNode> previous = index(old, "name");
+        Map<String, JsonNode> previousByKey = index(old, "key");
         Set<String> names = new HashSet<>();
-        Set<String> keys = new HashSet<>(index(old, "key").keySet());
+        Set<String> keys = new HashSet<>(previousByKey.keySet());
         for (JsonNode item : input)
         {
             ObjectNode fields = entryFields(item, character);
@@ -164,13 +165,28 @@ final class BlueprintStructure
             {
                 continue;
             }
-            JsonNode prior = previous.get(name);
+            // 先按 key 再按名称找回旧条目：整理顺手改名时，生成图不应跟着丢。
+            JsonNode prior = previousByKey.get(text(item.path("key")));
+            if (prior == null)
+            {
+                prior = previous.get(name);
+            }
             String id = prior == null ? nameKey(character ? "c" : "i", name) : text(prior.path("key"));
             while (prior == null && !keys.add(id))
             {
                 id += "x";
             }
             fields.put("key", id);
+            if (prior != null)
+            {
+                for (String field : ASSET_FIELDS)
+                {
+                    if (hasContent(prior.path(field)))
+                    {
+                        fields.set(field, prior.path(field).deepCopy());
+                    }
+                }
+            }
             entries.add(fields);
         }
         if (!input.isEmpty() && entries.isEmpty())
@@ -178,6 +194,18 @@ final class BlueprintStructure
             throw invalidResult();
         }
         return entries;
+    }
+
+    /**
+     * 整段整理同样要保住用户资产：生成图不在提示词返回的文本字段里，
+     * 不回填就等于让 AI 重新整理一次抹掉一次三视图（单条整理走 deepCopy 天然保留）。
+     */
+    private static final List<String> ASSET_FIELDS = List.of("threeViewUrls", "portraitUrl", "imageUrl");
+
+    private static boolean hasContent(JsonNode value)
+    {
+        return !value.isMissingNode() && !value.isNull()
+                && (value.isTextual() ? !value.asText().isBlank() : !value.isEmpty());
     }
 
     private static ObjectNode entryFields(JsonNode item, boolean character)
