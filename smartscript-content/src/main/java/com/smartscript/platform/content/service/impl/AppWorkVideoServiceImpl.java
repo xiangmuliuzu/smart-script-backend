@@ -6,11 +6,14 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -98,7 +101,9 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
     @Override
     public List<Map<String, Object>> listVideos(Long ownerId, String keyword, String status)
     {
-        return videoMapper.selectVideoRows(ownerId, keyword, status);
+        List<Map<String, Object>> rows = videoMapper.selectVideoRows(ownerId, keyword, status);
+        backfillShotAssignments(rows);
+        return rows;
     }
 
     @Override
@@ -113,7 +118,9 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         requireOwnWork(ownerId, workId);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("work", workSummary(workId));
-        data.put("videos", videoMapper.selectCollectionVideos(workId));
+        List<Map<String, Object>> videos = videoMapper.selectCollectionVideos(workId);
+        backfillShotAssignments(videos);
+        data.put("videos", videos);
         data.put("stats", collectionStats(workId));
         return data;
     }
@@ -166,10 +173,27 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         VisualModel chosenModel = visualModelService.resolveVideoModel(form.getModel());
 
         String title = form.getTitle() == null ? "" : form.getTitle().trim();
+
+        // 镜头级生成：指定镜头号时只取该镜内容，并快照到视频上（分镜后续改字不影响已生成视频）。
+        Integer shotNo = form.getShotNo();
+        String shotText = null;
+        if (shotNo != null)
+        {
+            List<String> shots = parseShots(storyboard.getContent());
+            if (shotNo < 1 || shotNo > shots.size())
+            {
+                throw new IllegalArgumentException("镜头号超出该分镜范围（共 " + shots.size() + " 镜）");
+            }
+            shotText = shots.get(shotNo - 1);
+        }
         if (title.isEmpty())
         {
             String chapterTitle = storyboard.getChapterTitle();
             title = chapterTitle == null || chapterTitle.isBlank() ? "分镜视频" : chapterTitle.trim();
+            if (shotNo != null)
+            {
+                title = title + "·镜头" + shotNo;
+            }
         }
 
         SysWorkVideo video = new SysWorkVideo();
@@ -177,11 +201,13 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         video.setWorkId(storyboard.getWorkId());
         video.setSourceStoryboardId(storyboard.getStoryboardId());
         video.setSourceChapterId(storyboard.getChapterId());
+        video.setShotNo(shotNo);
+        video.setShotText(shotText);
         video.setOwnerId(ownerId);
         video.setTitle(title);
         video.setSummary(form.getSummary());
         video.setStatus("draft");
-        video.setDurationSeconds(resolveDurationSeconds(chosenModel, storyboard.getContent()));
+        video.setDurationSeconds(resolveDurationSeconds(chosenModel, shotText != null ? shotText : storyboard.getContent()));
         video.setGenerationStatus("submitting");
         video.setIsDeleted(0);
         videoMapper.insertVideo(video);
@@ -197,7 +223,7 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         videoMapper.updateVideo(patch);
         video.setCurrentVersionId(version.getVersionId());
 
-        submitGeneration(video, buildPrompt(storyboard, customPrompt, castLine, itemsLine), chosenModel);
+        submitGeneration(video, buildPrompt(storyboard, customPrompt, castLine, itemsLine, shotText), chosenModel);
         return buildDetail(video);
     }
 
@@ -448,7 +474,7 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         video.setVideoUrl("");
         video.setGenerationStatus("submitting");
 
-        submitGeneration(video, buildPrompt(storyboard, null, null, null), chosenModel);
+        submitGeneration(video, buildPrompt(storyboard, null, null, null, video.getShotText()), chosenModel);
         return getVideoDetail(ownerId, videoId);
     }
 
@@ -577,13 +603,108 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         videoMapper.updateVideo(patch);
     }
 
+    private static final Pattern SHOT_MARKER =
+            Pattern.compile("^\\s*(?:镜号|镜头|[Ss]hot)?\\s*0*\\d{1,3}(?:\\s.*|[｜|:.、].*|)$");
+
+    /**
+     * 按镜号切分分镜纯文本：只在镜头标记处起新镜，标记前的表头丢弃，字段行归属当前镜。
+     * 无任何镜号标记时回退逐行一镜（与前端解析口径一致）。镜头号按出现顺序从 1 起。
+     */
+    private static List<String> parseShots(String content)
+    {
+        List<String> shots = new ArrayList<>();
+        if (content == null)
+        {
+            return shots;
+        }
+        String plain = content.replaceAll("<[^>]+>", " ");
+        for (String raw : plain.split("\\r?\\n"))
+        {
+            String line = raw.trim();
+            if (line.isEmpty())
+            {
+                continue;
+            }
+            if (SHOT_MARKER.matcher(line).matches())
+            {
+                shots.add(line);
+            }
+            else if (!shots.isEmpty())
+            {
+                shots.set(shots.size() - 1, shots.get(shots.size() - 1) + "｜" + line);
+            }
+        }
+        if (shots.isEmpty())
+        {
+            for (String raw : plain.split("\\r?\\n"))
+            {
+                String line = raw.trim();
+                if (!line.isEmpty())
+                {
+                    shots.add(line);
+                }
+            }
+        }
+        return shots;
+    }
+
+    /** 存量视频归属回填：有关联分镜但未记镜头的，归入第 1 镜并落库，后续不再重复处理。 */
+    private void backfillShotAssignments(List<Map<String, Object>> rows)
+    {
+        if (rows == null || rows.isEmpty())
+        {
+            return;
+        }
+        Map<Long, String> firstShotByStoryboard = new HashMap<>();
+        for (Map<String, Object> row : rows)
+        {
+            Object storyboardIdObj = row.get("sourceStoryboardId");
+            if (!(storyboardIdObj instanceof Number) || row.get("shotNo") != null)
+            {
+                continue;
+            }
+            Long storyboardId = ((Number) storyboardIdObj).longValue();
+            String firstShot = firstShotByStoryboard.get(storyboardId);
+            if (firstShot == null)
+            {
+                if (firstShotByStoryboard.containsKey(storyboardId))
+                {
+                    continue;
+                }
+                SysWorkStoryboard storyboard = storyboardMapper.selectById(storyboardId);
+                List<String> shots = storyboard == null ? List.of() : parseShots(storyboard.getContent());
+                firstShot = shots.isEmpty() ? "" : shots.get(0);
+                firstShotByStoryboard.put(storyboardId, firstShot);
+            }
+            if (firstShot.isEmpty())
+            {
+                continue;
+            }
+            row.put("shotNo", 1);
+            row.put("shotText", firstShot);
+            Object videoIdObj = row.get("videoId");
+            if (videoIdObj instanceof Number)
+            {
+                try
+                {
+                    videoMapper.updateShotAssignment(((Number) videoIdObj).longValue(), 1, firstShot);
+                }
+                catch (Exception ignored)
+                {
+                    // 回填失败不阻断列表返回，下次读取会重试
+                }
+            }
+        }
+    }
+
     /**
      * 生成提示词：用户自定义内容优先，其次是选用人物与分镜原文。
      * 分镜原文始终附在最后，保证视频与这一镜的画面一致。
      */
-    private String buildPrompt(SysWorkStoryboard storyboard, String customPrompt, String castLine, String itemsLine)
+    private String buildPrompt(SysWorkStoryboard storyboard, String customPrompt, String castLine, String itemsLine, String shotText)
     {
-        String content = storyboard.getContent() == null ? "" : storyboard.getContent();
+        String content = shotText != null && !shotText.isBlank() ? shotText
+                : (storyboard.getContent() == null ? "" : storyboard.getContent());
         String text = content.replaceAll("<[^>]+>", " ").replaceAll("\s+", " ").trim();
         if (text.length() > MAX_PROMPT_CHARS)
         {
@@ -752,6 +873,14 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
         {
             manifest.put("cast", castLine);
         }
+        if (video.getShotNo() != null)
+        {
+            manifest.put("shotNo", video.getShotNo());
+        }
+        if (video.getShotText() != null && !video.getShotText().isBlank())
+        {
+            manifest.put("shotText", video.getShotText());
+        }
         manifest.put("durationSeconds", video.getDurationSeconds());
         if (customPrompt != null && !customPrompt.isBlank())
         {
@@ -790,6 +919,24 @@ public class AppWorkVideoServiceImpl implements IAppWorkVideoService
 
     private Map<String, Object> buildDetail(SysWorkVideo video)
     {
+        if (video.getShotNo() == null && video.getSourceStoryboardId() != null)
+        {
+            try
+            {
+                SysWorkStoryboard storyboard = storyboardMapper.selectById(video.getSourceStoryboardId());
+                List<String> shots = storyboard == null ? List.of() : parseShots(storyboard.getContent());
+                if (!shots.isEmpty())
+                {
+                    video.setShotNo(1);
+                    video.setShotText(shots.get(0));
+                    videoMapper.updateShotAssignment(video.getVideoId(), 1, shots.get(0));
+                }
+            }
+            catch (Exception ignored)
+            {
+                // 回填失败不阻断详情返回
+            }
+        }
         Long videoId = video.getVideoId();
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("video", videoMapper.selectVideoRowById(videoId));

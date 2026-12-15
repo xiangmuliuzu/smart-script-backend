@@ -6,6 +6,7 @@ import static org.mockito.Mockito.*;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -159,6 +160,48 @@ class AppWorkVideoServiceQueryTest
 
         assertNotNull(result.get("video"));
         assertNotNull(result.get("storyboard"));
+    }
+
+    @Test
+    void create_按镜头号只生成该镜并快照()
+    {
+        SysWorkStoryboard storyboard = storyboard(9001L, "第1集 分镜脚本\n01 特写｜红灯亮起\n02 中景｜沈默抬头");
+        givenNewVideo(storyboard);
+        when(generationClient.submit(anyString())).thenReturn("task-shot");
+        stubDetailReads(100L, null);
+
+        AppWorkVideoCreateDto form = new AppWorkVideoCreateDto();
+        form.setStoryboardId(9001L);
+        form.setShotNo(2);
+        service.createVideo(7L, form);
+
+        ArgumentCaptor<SysWorkVideo> inserted = ArgumentCaptor.forClass(SysWorkVideo.class);
+        verify(videoMapper).insertVideo(inserted.capture());
+        assertEquals(2, inserted.getValue().getShotNo());
+        assertEquals("02 中景｜沈默抬头", inserted.getValue().getShotText());
+        assertEquals("第一章·镜头2", inserted.getValue().getTitle());
+
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(generationClient).submit(prompt.capture());
+        assertTrue(prompt.getValue().contains("沈默抬头"));
+        assertFalse(prompt.getValue().contains("红灯亮起"));
+    }
+
+    @Test
+    void create_镜头号越界抛IllegalArgumentException()
+    {
+        SysWorkStoryboard storyboard = storyboard(9001L, "01 特写｜红灯亮起");
+        when(storyboardMapper.selectById(9001L)).thenReturn(storyboard);
+        givenOwnWork();
+        when(visualModelService.resolveVideoModel(any())).thenReturn(null);
+
+        AppWorkVideoCreateDto form = new AppWorkVideoCreateDto();
+        form.setStoryboardId(9001L);
+        form.setShotNo(5);
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> service.createVideo(7L, form));
+        assertTrue(ex.getMessage().contains("超出"));
+        verify(videoMapper, never()).insertVideo(any());
     }
 
     @Test
@@ -380,6 +423,27 @@ class AppWorkVideoServiceQueryTest
         assertEquals(1, ((List<?>) detail.get("videos")).size());
         assertEquals(2, ((Map<?, ?>) detail.get("stats")).get("videoCount"));
         assertEquals(1, ((Map<?, ?>) detail.get("stats")).get("readyCount"));
+    }
+
+    @Test
+    void collectionDetail_存量视频回填到第一镜()
+    {
+        when(workMapper.selectWorkById(3L)).thenReturn(work(7L));
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("videoId", 100L);
+        row.put("sourceStoryboardId", 9001L);
+        row.put("shotNo", null);
+        when(videoMapper.selectCollectionVideos(3L)).thenReturn(List.of(row));
+        when(videoMapper.selectCollectionSummary(3L)).thenReturn(Map.of("videoCount", 1));
+        when(storyboardMapper.selectById(9001L))
+                .thenReturn(storyboard(9001L, "01 特写｜红灯亮起\n02 中景｜沈默抬头"));
+
+        Map<String, Object> detail = service.getCollectionDetail(7L, 3L);
+
+        Map<?, ?> video = (Map<?, ?>) ((List<?>) detail.get("videos")).get(0);
+        assertEquals(1, video.get("shotNo"));
+        assertEquals("01 特写｜红灯亮起", video.get("shotText"));
+        verify(videoMapper).updateShotAssignment(100L, 1, "01 特写｜红灯亮起");
     }
 
     @Test

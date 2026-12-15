@@ -9,6 +9,9 @@ public class AppWorkVideoCreateDto
     private String summary;
     private Long storyboardId;
 
+    /** 来源镜头号（分镜内从 1 起，可选；空则整段分镜生成，兼容旧入口）。 */
+    private Integer shotNo;
+
     /** 视频模型标识（可选；空则用视觉模型目录里的默认视频模型）。 */
     private String model;
 
@@ -89,5 +92,15 @@ public class AppWorkVideoCreateDto
     public void setStoryboardId(Long storyboardId)
     {
         this.storyboardId = storyboardId;
+    }
+
+    public Integer getShotNo()
+    {
+        return shotNo;
+    }
+
+    public void setShotNo(Integer shotNo)
+    {
+        this.shotNo = shotNo;
     }
 }

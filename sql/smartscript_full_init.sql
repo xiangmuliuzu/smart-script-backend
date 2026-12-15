@@ -4534,6 +4534,8 @@ CREATE TABLE IF NOT EXISTS `sys_work_video` (
   `work_id` bigint DEFAULT NULL COMMENT '关联剧本ID',
   `source_storyboard_id` bigint DEFAULT NULL COMMENT '来源分镜ID',
   `source_chapter_id` bigint DEFAULT NULL COMMENT '来源章节ID',
+  `shot_no` int DEFAULT NULL COMMENT '来源镜头号（分镜内从1起，自由创作为空）',
+  `shot_text` varchar(1000) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '来源镜头内容快照',
   `owner_id` bigint NOT NULL COMMENT '创作者用户ID',
   `title` varchar(100) COLLATE utf8mb4_general_ci NOT NULL COMMENT '视频名称',
   `cover_url` varchar(500) COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '封面地址',

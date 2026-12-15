@@ -49,7 +49,8 @@ public class GalleryAssetService
             args.add(style);
         }
         int limit = Math.max(1, Math.min(pageSize, 100));
-        int offset = Math.max(0, pageNum - 1) * limit;
+        int curPage = Math.max(1, pageNum);
+        int offset = (curPage - 1) * limit;
         String from = " FROM sys_gallery_group g JOIN sys_gallery_group_view v ON v.group_id = g.id" + where;
         // 口径与下面 HAVING 一致：只数三视角齐全的组，否则 total 偏大、末页会翻出空页。
         Long total = jdbc.queryForObject("SELECT COUNT(*) FROM (SELECT g.id" + from
